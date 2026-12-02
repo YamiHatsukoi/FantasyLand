@@ -40,11 +40,11 @@ describe("arena units", () => {
 });
 
 describe("arena items, augments and ranks", () => {
-  it("45 recipes from 9 components, emblems for every trait", () => {
-    expect(COMPONENTS.length).toBe(9);
+  it("Set 18 items: 36 recipes from 8 components, Spatula / Pan emblems, tactician items", () => {
+    expect(COMPONENTS.length).toBe(10);
     expect(FINISHED().length).toBe(36);
     const crafted = Object.values(ITEMS).filter((i) => i.parts).length;
-    expect(crafted).toBe(45);
+    expect(crafted).toBe(36 + 16 + 3);
     expect(combine("sword", "bow")).toBe(combine("bow", "sword"));
     expect(combine("seal", "seal")).toBe("crown");
     expect(EMBLEMS().length).toBe(Object.values(TRAITS).filter((t) => t.group !== "unique").length);

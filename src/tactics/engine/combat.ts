@@ -26,6 +26,9 @@ export interface PlacedUnit { unitId: string; star: Star; x: number; y: number; 
 export interface TeamMods {
   hp?: number; ad?: number; ap?: number; as?: number; armor?: number; mr?: number; crit?: number; omnivamp?: number; mana?: number;
   frontline?: { hp: number; armor: number }; backline?: number; starPower?: number; traitBonus?: number;
+  /** Lõi: hồi máu thừa thành khiên (tối đa), chí mạng cho chiêu, hồi sức sau X giây, tướng đứng lẻ / đứng cặp, tăng tốc theo thời gian, thăng thiên, Khác Biệt, Đồng Lòng. */
+  overheal?: number; critDmg?: number; precision?: boolean; secondWind?: { v: number; at: number }; exiles?: number; pairs?: { as: number; armor: number };
+  accel?: number; ascend?: { v: number; at: number }; builtDiff?: { hp: number; as: number }; united?: { ad: number; ap: number };
 }
 export interface TeamSetup { units: PlacedUnit[]; mods?: TeamMods }
 
@@ -63,6 +66,10 @@ export interface Fighter {
   dealt: number; taken: number; healed: number; blocked: number; shielded: number; guarded: number;
   /** Spell twists: how strong the effects being run are, and how many casts so far. */
   castMult: number; casts: number;
+  /** Trang bị Mùa 18: năng lượng hồi mỗi giây, hệ số năng lượng nhận, giảm giáp / giảm kháng phép, cộng dồn Kraken / Chuỳ Đột Kích. */
+  regen: number; manaK: number; sunder: number; mrShred: number; kraken: number; strike: number; strikeT: number;
+  /** Phước Lành Thiên Giới: phần máu hồi thừa còn được đổi thành khiên. */
+  overheal: number;
 }
 
 export type CombatEvent =
@@ -96,6 +103,7 @@ export class ArenaBattle {
   private zones: Zone[] = [];
   private nextUid = 1;
   private teamTraits: [Record<string, number>, Record<string, number>] = [{}, {}];
+  private teamMods: [TeamMods, TeamMods] = [{}, {}];
 
   constructor(bottom: TeamSetup, top: TeamSetup, seed: number) {
     this.rng = new Rng(seed);
@@ -134,6 +142,7 @@ export class ArenaBattle {
     const active: Record<string, number> = {};
     for (const [t, n] of Object.entries(counts)) { const tier = traitTier(t, n); if (tier >= 0) active[traitFx(t)] = TRAITS[t].vals[tier]; }
     this.teamTraits[side] = active;
+    this.teamMods[side] = team.mods ?? {};
     for (const p of team.units) {
       const u = arenaUnit(p.unitId);
       if (!u) continue;
@@ -158,25 +167,28 @@ export class ArenaBattle {
       perm: {}, struck: 0,
       critV: 0, ampT: 0, ampV: 0, vampT: 0, vampV: 0, dodgeT: 0, dodgeV: 0, mirrorV: 0.6,
       dots: [], shields: [], flags: new Set(), stacks: 0, revived: false, dealt: 0, taken: 0, healed: 0, blocked: 0, shielded: 0, guarded: 0, castMult: 1, casts: 0,
+      regen: 0, manaK: 1, sunder: 0, mrShred: 0, kraken: 0, strike: 0, strikeT: 0, overheal: 0,
     };
     f.ad = f.baseAd;
-    // items: flat stats
+    // trang bị: chỉ số
+    let adp = 0, hpp = 0;
     for (const id of items) {
       const it = ITEMS[id];
       if (!it) continue;
       const st = it.stats;
-      f.ad += st.ad ?? 0; f.ap += st.ap ?? 0; f.armor += st.armor ?? 0; f.mr += st.mr ?? 0; f.maxHp += st.hp ?? 0;
+      f.ad += st.ad ?? 0; adp += st.adp ?? 0; f.ap += st.ap ?? 0; f.armor += st.armor ?? 0; f.mr += st.mr ?? 0; f.maxHp += st.hp ?? 0; hpp += st.hpp ?? 0;
       f.as *= 1 + (st.as ?? 0); f.mana += st.mana ?? 0; f.crit += st.crit ?? 0; f.dodge += st.dodge ?? 0;
+      f.omnivamp += st.vamp ?? 0; f.amp += st.amp ?? 0; f.reduce += st.dur ?? 0; f.regen += st.regen ?? 0;
     }
+    f.ad = Math.round(f.ad + f.baseAd * adp);
+    f.maxHp = Math.round(f.maxHp * (1 + hpp));
     if (f.fxs.has("rapidfire")) f.range += 1;
-    if (f.fxs.has("warmog")) f.maxHp = Math.round(f.maxHp * 1.12);
-    if (f.fxs.has("blue")) f.maxMana = Math.max(10, f.maxMana - 10);
-    if (f.fxs.has("hand")) { f.amp += 0.15; f.omnivamp += 0.15; }
-    if (f.fxs.has("bloodthirster")) f.omnivamp += 0.22;
-    if (f.fxs.has("gunblade")) f.omnivamp += 0.22;
-    if (f.fxs.has("redbuff")) f.amp += 0.06;
-    if (f.fxs.has("infinity")) f.critDmg += 0.3;
-    if (f.fxs.has("jeweled")) f.critDmg += 0.35;
+    if (f.fxs.has("infinity") && f.fxs.has("jeweled")) f.critDmg += 0.1;
+    if (f.fxs.has("adaptive")) {
+      f.manaK = 1.15;
+      if (u.role === "tank" || u.role === "brute") { f.armor += 30; f.mr += 30; } else { f.ad = Math.round(f.ad + f.baseAd * 0.1); f.ap += 10; }
+    }
+    if (f.fxs.has("protector")) f.mana += 20;
     // traits this unit carries (with emblems)
     const own = new Set([...u.traits, ...items.map((i) => ITEMS[i]?.trait).filter((t): t is string => !!t)]);
     for (const t of own) { const tier = traitTier(t, counts[t] ?? 0); if (tier >= 0) f.traits[traitFx(t)] = TRAITS[t].vals[tier]; }
@@ -207,6 +219,15 @@ export class ArenaBattle {
     if (m.frontline && row <= 1) { f.maxHp += m.frontline.hp; f.armor += m.frontline.armor; }
     if (m.backline && row >= 2) f.amp += m.backline;
     if (m.starPower && star >= 2) { f.maxHp = Math.round(f.maxHp * (1 + m.starPower)); f.ad = Math.round(f.ad * (1 + m.starPower)); }
+    f.critDmg += m.critDmg ?? 0;
+    if (m.precision) f.flags.add("precision");
+    if (m.overheal) f.overheal = m.overheal;
+    if (m.builtDiff && !summoned && Object.keys(f.traits).length === 0) { f.maxHp += m.builtDiff.hp; f.as *= 1 + m.builtDiff.as; }
+    if (m.united) {
+      const n = Object.entries(counts).filter(([t, c]) => traitTier(t, c) >= 0).length;
+      f.ad = Math.round(f.ad * (1 + m.united.ad * n)); f.ap += m.united.ap * n;
+    }
+    if (f.fxs.has("blue")) { f.ad = Math.round(f.ad * 1.1); f.ap = Math.round(f.ap * 1.1); }
     f.crit = Math.min(1, f.crit);
     f.hp = f.maxHp;
     // dear units at ★3+: spells come much faster (a 5-gold ★3 casts almost at once)
@@ -220,16 +241,20 @@ export class ArenaBattle {
   }
 
   private startOfCombat(f: Fighter) {
+    const md = this.teamMods[f.side];
+    if ((md.exiles || md.pairs) && !f.summoned) {
+      const adj = this.allies(f).filter((a) => a !== f && !a.summoned && dist(a, f) <= 1).length;
+      if (md.exiles && adj === 0) this.addShield(f, f.maxHp * md.exiles, 8);
+      if (md.pairs && adj === 1) { f.as *= 1 + md.pairs.as; f.armor += md.pairs.armor; }
+    }
     if (f.unit.spell.passive === "start") this.trigger(f, "start");
     const team = this.teamTraits[f.side];
     if (team.o_light) this.addShield(f, team.o_light * (f.traits.o_light ? 2 : 1), 12);
     if (f.traits.k_construct) this.addShield(f, f.maxHp * f.traits.k_construct, 99);
     if (f.traits.u_overlord) f.ccImmune = 4;
-    if (f.fxs.has("quicksilver")) f.ccImmune = Math.max(f.ccImmune, 15);
+    if (f.fxs.has("quicksilver")) f.ccImmune = Math.max(f.ccImmune, 18);
     if (f.unit.cost === 5 && f.star >= 3) f.ccImmune = 999; // a 5-gold ★3 cannot be stopped
-    if (f.fxs.has("crownguard")) this.addShield(f, f.maxHp * 0.3, 99, "crownguard");
-    if (f.fxs.has("locket")) for (const a of this.allies(f)) if (dist(a, f) <= 1) this.addShield(a, 300, 10, undefined, f);
-    if (f.fxs.has("zz")) this.spawnDecoy(f);
+    if (f.fxs.has("crownguard")) this.addShield(f, f.maxHp * 0.25, 8, "crownguard");
     // assassins leap behind the enemy line
     if (f.traits.c_assassin && !f.summoned) {
       const backRow = f.side === 0 ? 0 : ROWS - 1;
@@ -240,17 +265,6 @@ export class ArenaBattle {
       // it stands where it was placed and hops over at the first steps of the fight
       if (s) { this.events.push({ t: "vfx", kind: "leap", at: s, from: { x: f.x, y: f.y }, el: "physical", radius: 0 }); f.moveFrom = { x: f.x, y: f.y }; f.moveT = 0; f.leap = true; f.x = s.x; f.y = s.y; }
     }
-  }
-
-  private spawnDecoy(owner: Fighter) {
-    const spot = this.freeNear(owner, 2);
-    if (!spot) return;
-    const base = arenaUnit(owner.unit.id)!;
-    const decoyUnit: ArenaUnit = { ...base, id: "zz_guard", name: "Vệ Binh Lấp Lánh", traits: [], stats: { ...base.stats, hp: 600, ad: 0, armor: 30, mr: 30, as: 0.01, range: 1, mana: 999, startMana: 0, crit: 0 } };
-    const d = this.addFighter(decoyUnit, 1, spot, owner.side, [], undefined, {}, true);
-    d.decoy = true;
-    d.taunt = 99;
-    this.events.push({ t: "spawn", uid: d.uid });
   }
 
   // ------------------------------------------------------------ queries
@@ -267,9 +281,10 @@ export class ArenaBattle {
   /** Attack speed right now, with every stacking and timed boost (Guinsoo stacks, haste, chill...). */
   attackSpeed(f: Fighter) { return this.effAs(f); }
   private effAs(f: Fighter) {
-    let as = f.as * (1 + (f.haste > this.time ? f.hasteV : 0) + (f.rally > this.time ? f.rallyV : 0) + (f.fxs.has("guinsoo") ? f.stacks * 0.05 : 0));
-    if (f.fxs.has("quicksilver")) as *= 1 + 0.05 * Math.min(10, Math.floor(this.time / 2));
-    if (f.flags.has("edge")) as *= 1.3;
+    let as = f.as * (1 + (f.haste > this.time ? f.hasteV : 0) + (f.rally > this.time ? f.rallyV : 0) + (f.fxs.has("guinsoo") ? 0.07 * Math.floor(this.time) : 0) + (f.kraken >= 15 ? 0.15 : 0));
+    if (f.fxs.has("quicksilver")) as *= 1 + 0.03 * Math.min(30, Math.floor(this.time));
+    const acc = this.teamMods[f.side].accel;
+    if (acc) as *= 1 + acc * Math.floor(this.time / 3);
     if (f.chill > this.time) as *= 1 - f.chillV;
     return Math.min(5, Math.max(0.1, as));
   }
@@ -325,13 +340,18 @@ export class ArenaBattle {
     if (f.frenzy > t) this.heal(f, f.maxHp * 0.03, f);
     const sup = this.teamTraits[f.side].c_support;
     if (sup) f.mana = Math.min(f.maxMana, f.mana + sup);
-    if (f.fxs.has("dragonclaw") && Math.round(t) % 2 === 0) this.heal(f, f.maxHp * 0.05, f);
-    if (f.fxs.has("adaptive") && Math.round(t) % 3 === 0) f.mana = Math.min(f.maxMana, f.mana + 10);
+    const sw = this.teamMods[f.side].secondWind;
+    if (sw && t >= sw.at && !f.flags.has("sw")) { f.flags.add("sw"); this.heal(f, (f.maxHp - f.hp) * sw.v, f); }
+    if (f.regen && !f.unit.spell.passive) f.mana = Math.min(f.maxMana, f.mana + f.regen * f.manaK);
+    if (f.fxs.has("dragonclaw") && Math.round(t) % 2 === 0) this.heal(f, f.maxHp * 0.025, f);
+    if (f.fxs.has("spirit")) this.heal(f, (f.maxHp - f.hp) * 0.02, f);
+    if (f.fxs.has("crownguard") && t >= 8 && !f.flags.has("cg")) { f.flags.add("cg"); f.ap += 25; }
+    if (f.fxs.has("evenshroud")) for (const e of this.enemies(f)) if (dist(e, f) <= 2) e.sunder = Math.max(e.sunder, t + 1.1);
+    if (f.fxs.has("lightshield") && Math.round(t) % 3 === 0) { const low = this.allies(f).filter((a) => !a.decoy).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]; if (low) this.addShield(low, (f.armor + f.mr) * 0.7, 3, undefined, f); }
     if (f.fxs.has("archangel") && Math.round(t) % 5 === 0) f.ap += 20;
-    if (f.fxs.has("redemption") && Math.round(t) % 5 === 0) for (const a of this.allies(f)) if (dist(a, f) <= 1) this.heal(a, (a.maxHp - a.hp) * 0.12, f);
-    if (f.fxs.has("sunfire") && Math.round(t) % 2 === 0) for (const e of this.enemies(f)) if (dist(e, f) <= 2) { this.addDot(e, "burn", e.maxHp * 0.01, 3, f); e.griev = t + 3; }
+    if (f.fxs.has("sunfire") && Math.round(t) % 2 === 0) { const e = this.enemies(f).filter((x) => dist(x, f) <= 2).sort((a, b) => dist(a, f) - dist(b, f))[0]; if (e) { this.addDot(e, "burn", e.maxHp * 0.01, 10, f); e.griev = t + 10; } }
     if (f.fxs.has("gargoyle")) { const n = this.enemies(f).filter((e) => e.target === f.uid).length; f.guard = t + 1.1; f.guardV = n * 10; }
-    if (f.fxs.has("ionic")) for (const e of this.enemies(f)) if (dist(e, f) <= 2) e.shred = Math.max(e.shred, t + 1.1);
+    if (f.fxs.has("ionic")) for (const e of this.enemies(f)) if (dist(e, f) <= 2) e.mrShred = Math.max(e.mrShred, t + 1.1);
     // overtime: everyone hurts more and more
     if (t > OVERTIME) f.amp += 0.08;
   }
@@ -399,7 +419,6 @@ export class ArenaBattle {
       if (f.blind > this.time || this.rng.next() < tg.dodge + (tg.dodgeT > this.time ? tg.dodgeV : 0)) { this.events.push({ t: "miss", uid: tg.uid }); return; }
       const crit = this.rng.next() < f.crit + (f.critUp > this.time ? f.critV : 0);
       let dmg = f.ad * (crit ? f.critDmg : 1);
-      if (f.fxs.has("giantslayer") && tg.maxHp > 1600) dmg *= 1.25;
       const dealt = this.damage(f, tg, dmg, "phys", { crit, attack: true });
       this.onHit(f, tg, crit, dealt);
       const pv = f.unit.spell.passive;
@@ -408,17 +427,13 @@ export class ArenaBattle {
     if (ranged) this.pending.push({ at: this.time + Math.max(0.08, dist(f, tg) * 0.07), fn: land });
     else land();
     // mana from attacking
-    f.mana = Math.min(f.maxMana, f.mana + 10 + (f.traits.k_humanoid ? f.traits.k_humanoid / 10 : 0) + (f.fxs.has("shojin") ? 5 : 0));
-    if (f.fxs.has("guinsoo")) f.stacks++;
-    if (f.fxs.has("titans") && f.stacks < 25) f.stacks++;
-    if (f.fxs.has("runaan")) {
-      const other = this.enemies(f).filter((e) => e !== tg).sort((a, b) => dist(a, f) - dist(b, f))[0];
-      if (other) { this.events.push({ t: "attack", from: f.uid, to: other.uid, ranged: true, el: "wind", time: this.time }); this.pending.push({ at: this.time + 0.2, fn: () => other.alive && f.alive && this.damage(f, other, f.ad * 0.55, "phys", { attack: true }) }); }
-    }
+    f.mana = Math.min(f.maxMana, f.mana + (10 + (f.traits.k_humanoid ? f.traits.k_humanoid / 10 : 0) + (f.fxs.has("shojin") ? 5 : 0) + (f.fxs.has("nashor") ? 2 : 0)) * f.manaK);
+    if (f.fxs.has("titans") && f.stacks < 25) { f.stacks++; if (f.stacks === 25) f.ccImmune = 999; }
+    if (f.fxs.has("kraken") && f.kraken < 15) { f.kraken++; f.ad += Math.round(f.baseAd * 0.035); }
     if ((f.fxs.has("statikk") || f.traits.o_lightning) && f.attacks % 3 === 0) {
-      const chain = this.enemies(f).sort((a, b) => dist(a, tg) - dist(b, tg)).slice(0, 3);
-      const dmg = (f.fxs.has("statikk") ? 100 : 0) + (f.traits.o_lightning ?? 0);
-      for (const e of chain) { this.damage(f, e, dmg, "magic", {}); if (f.fxs.has("statikk")) e.shred = this.time + 4; }
+      const chain = this.enemies(f).sort((a, b) => dist(a, tg) - dist(b, tg)).slice(0, f.fxs.has("statikk") ? 4 : 3);
+      const dmg = (f.fxs.has("statikk") ? 30 + f.ap * 0.5 : 0) + (f.traits.o_lightning ?? 0);
+      for (const e of chain) { this.damage(f, e, dmg, "magic", {}); if (f.fxs.has("statikk")) e.mrShred = this.time + 4; }
       this.events.push({ t: "vfx", kind: "chain", at: { x: tg.x, y: tg.y }, el: "lightning", radius: 0, from: { x: f.x, y: f.y } });
     }
   }
@@ -429,12 +444,16 @@ export class ArenaBattle {
     if (f.traits.o_fire) this.addDot(tg, "burn", tg.maxHp * f.traits.o_fire, 3, f);
     if (f.traits.o_ice) { tg.chill = t + 2; tg.chillV = Math.max(tg.chill > t ? tg.chillV : 0, f.traits.o_ice); }
     if (f.traits.o_poison) { this.addDot(tg, "poison", tg.maxHp * f.traits.o_poison, 3, f); tg.griev = t + 3; }
-    if (f.fxs.has("morello") || f.fxs.has("redbuff")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 3, f); tg.griev = t + 3; }
-    if (crit && f.fxs.has("lastwhisper")) tg.shred = t + 3;
-    if (tg.fxs.has("spiked") && dealt > 0) this.damage(tg, f, dealt * 0.25, "magic", {});
+    if (f.fxs.has("morello")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 10, f); tg.griev = t + 10; }
+    if (f.fxs.has("redbuff")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 5, f); tg.griev = Math.max(tg.griev, t + 5); }
+    if (f.fxs.has("lastwhisper")) tg.sunder = t + 3;
+    if (f.fxs.has("voidstaff")) tg.mrShred = t + 5;
+    if (crit && f.fxs.has("nashor")) f.mana = Math.min(f.maxMana, f.mana + 2 * f.manaK);
+    if (crit && f.fxs.has("strikers")) { f.strike = f.strikeT > t ? Math.min(4, f.strike + 1) : 1; f.strikeT = t + 5; }
+    if (f.fxs.has("hydra")) { const bonus = f.maxHp * 0.04 + f.ad * 0.06; for (const e of this.enemies(f)) if (e === tg || dist(e, tg) <= 1) this.damage(f, e, bonus, "phys", {}); }
     if (tg.fxs.has("bramble") && !tg.flags.has(`bramble${Math.floor(t / 2)}`)) {
       tg.flags.add(`bramble${Math.floor(t / 2)}`);
-      for (const e of this.enemies(tg)) if (dist(e, tg) <= 1) this.damage(tg, e, 80, "magic", {});
+      for (const e of this.enemies(tg)) if (dist(e, tg) <= 1) this.damage(tg, e, 100, "magic", {});
     }
     if (tg.fxs.has("titans") && tg.stacks < 25) tg.stacks++;
   }
@@ -445,18 +464,25 @@ export class ArenaBattle {
     if (!tg.alive || raw <= 0) return 0;
     const t = this.time;
     let dmg = raw * src.amp * (src.ampT > t ? 1 + src.ampV : 1) * (src.weaken > t ? 0.75 : 1) * (tg.mark > t ? 1.2 : 1);
-    if (src.fxs.has("titans")) dmg *= 1 + src.stacks * 0.02;
-    if (src.flags.has("steraks")) dmg *= 1.35;
-    if (o.spell && src.fxs.has("rabadon")) dmg *= 1.2;
+    if (src.fxs.has("titans")) dmg *= 1 + src.stacks * 0.02 + (src.stacks >= 25 ? 0.1 : 0);
+    if (src.fxs.has("giantslayer") && (tg.unit.role === "tank" || tg.unit.role === "brute")) dmg *= 1.15;
+    if (src.fxs.has("hand") && src.hp > src.maxHp * 0.5) dmg *= 1.12;
+    if (src.strikeT > t) dmg *= 1 + 0.05 * src.strike;
+    const asc = this.teamMods[src.side]?.ascend;
+    if (asc && t >= asc.at) dmg *= 1 + asc.v;
     const raw0 = dmg;
     if (kind !== "true") {
       let res = kind === "phys" ? tg.armor : tg.mr;
-      res += (tg.guard > t ? tg.guardV : 0) + (tg.mirror > t ? 40 : 0) + (tg.fxs.has("titans") && tg.stacks >= 25 ? 25 : 0) + (tg.flags.has("protector") ? 20 : 0);
+      res += (tg.guard > t ? tg.guardV : 0) + (tg.mirror > t ? 40 : 0) + (tg.fxs.has("evenshroud") && t < 15 ? 15 : 0);
       if (tg.shred > t) res *= 0.7;
+      if (kind === "phys" && tg.sunder > t) res *= 0.7;
+      if (kind === "magic" && tg.mrShred > t) res *= 0.7;
       if (o.pierce) res *= 0.6;
       dmg *= 100 / (100 + Math.max(0, res));
     }
     dmg *= 1 - tg.reduce;
+    if (tg.fxs.has("steadfast")) dmg *= tg.hp > tg.maxHp * 0.5 ? 0.85 : 0.95;
+    if (o.attack && tg.fxs.has("bramble")) dmg *= 0.95;
     dmg = Math.max(1, Math.round(dmg));
     tg.blocked += Math.max(0, Math.round(raw0 - dmg)); // stopped by armor / resist
     // shields first
@@ -465,7 +491,7 @@ export class ArenaBattle {
       if (left <= 0) break;
       const use = Math.min(s.amt, left);
       s.amt -= use; left -= use;
-      if (s.amt <= 0 && s.tag === "crownguard") tg.ap += 25;
+      if (s.amt <= 0 && s.tag === "crownguard" && !tg.flags.has("cg")) { tg.flags.add("cg"); tg.ap += 25; }
     }
     tg.blocked += dmg - left;
     tg.shields = tg.shields.filter((s) => s.amt > 0);
@@ -476,8 +502,9 @@ export class ArenaBattle {
     // mana from being hit
     if (!o.dot) tg.mana = Math.min(tg.maxMana, tg.mana + Math.min(15, 1 + dmg * 0.03));
     // vamp
-    const vamp = src.omnivamp + (src.vampT > t ? src.vampV : 0);
+    const vamp = src.omnivamp + (src.vampT > t ? src.vampV : 0) + (src.fxs.has("hand") && src.hp < src.maxHp * 0.5 ? 0.12 : 0);
     if (vamp && !o.dot && src.alive) this.heal(src, dmg * vamp, src);
+    if (src.fxs.has("gunblade") && !o.dot && src.alive) { const low = this.allies(src).filter((a) => !a.decoy).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]; if (low) this.heal(low, dmg * 0.2, src); }
     if (tg.mirror > t && src !== tg && !o.dot && src.alive) this.damage(tg, src, dmg * tg.mirrorV, "true", { dot: true });
     this.thresholds(tg);
     if (tg.hp <= 0) this.kill(tg, src);
@@ -493,10 +520,14 @@ export class ArenaBattle {
     if (!f.alive || f.hp <= 0) return;
     const pct = f.hp / f.maxHp;
     if (pct < 0.5 && f.unit.spell.passive === "hurt50" && !f.flags.has("hurt50")) { f.flags.add("hurt50"); this.trigger(f, "hurt50"); }
-    if (pct < 0.6 && f.fxs.has("edge") && !f.flags.has("edge")) { f.flags.add("edge"); f.stealth = this.time + 1; this.events.push({ t: "status", uid: f.uid, s: "stealth" }); }
-    if (pct < 0.6 && f.fxs.has("steraks") && !f.flags.has("steraks")) { f.flags.add("steraks"); this.addShield(f, f.maxHp * 0.25, 6); }
-    if (pct < 0.4 && f.fxs.has("bloodthirster") && !f.flags.has("bt")) { f.flags.add("bt"); this.addShield(f, f.maxHp * 0.25, 5); }
-    if (pct < 0.4 && f.fxs.has("protector") && !f.flags.has("protector")) { f.flags.add("protector"); this.addShield(f, f.maxHp * 0.3, 6); }
+    if (pct < 0.4 && f.fxs.has("edge") && !f.flags.has("edge")) {
+      f.flags.add("edge"); f.stealth = this.time + 1; this.events.push({ t: "status", uid: f.uid, s: "stealth" });
+      f.stun = f.chill = f.silence = f.blind = f.weaken = f.shred = f.sunder = f.mrShred = f.mark = f.griev = 0; f.dots = [];
+      this.heal(f, (f.maxHp - f.hp) * 0.15, f);
+    }
+    if (pct < 0.6 && f.fxs.has("steraks") && !f.flags.has("steraks")) { f.flags.add("steraks"); this.addShield(f, f.maxHp * 0.4, 4); }
+    if (pct < 0.5 && f.fxs.has("bloodthirster") && !f.flags.has("bt")) { f.flags.add("bt"); this.addShield(f, f.maxHp * 0.3, 5); }
+    if (pct < 0.4 && f.fxs.has("protector") && !f.flags.has("protector")) { f.flags.add("protector"); f.mana = Math.min(f.maxMana, f.mana + 15); this.addShield(f, f.maxHp * 0.2, 6); }
   }
 
   private kill(f: Fighter, by: Fighter) {
@@ -512,7 +543,7 @@ export class ArenaBattle {
     f.hp = 0;
     this.events.push({ t: "death", uid: f.uid });
     if (by.alive && by !== f) {
-      if (by.fxs.has("deathblade")) by.ad += 10;
+      // (Mùa 18: Kiếm Tử Thần không còn cộng dồn khi hạ gục)
       if (by.unit.spell.passive === "kill" && by.side !== f.side) this.trigger(by, "kill");
     }
   }
@@ -525,6 +556,8 @@ export class ArenaBattle {
     f.hp = Math.min(f.maxHp, f.hp + a);
     const got = Math.round(f.hp - before);
     if (got > 0) { by.healed += got; this.events.push({ t: "heal", uid: f.uid, amount: got }); }
+    const extra = a - (f.hp - before);
+    if (f.overheal > 0 && extra > 1) { const sh = Math.min(f.overheal, extra); f.overheal -= sh; this.addShield(f, sh, 99, undefined, by); }
   }
 
   addShield(f: Fighter, amount: number, secs: number, tag?: string, by: Fighter = f) {
@@ -564,7 +597,7 @@ export class ArenaBattle {
     const sp = f.unit.spell;
     let amt = spellBase(f.unit) * STAR_SPELL[f.star] * starBoost(f.unit.cost, f.star)[2] * mult;
     amt *= (sp.physical ? f.ad / Math.max(1, f.baseAd) : f.ap / 100) * f.castMult;
-    const canCrit = f.fxs.has("infinity") || f.fxs.has("jeweled") || sp.twist === "crit";
+    const canCrit = f.fxs.has("infinity") || f.fxs.has("jeweled") || sp.twist === "crit" || f.flags.has("precision");
     const crit = canCrit && this.rng.next() < f.crit;
     if (crit) amt *= f.critDmg;
     return { amt, crit };
@@ -581,7 +614,10 @@ export class ArenaBattle {
     if (sp.twist === "siphon" && dealt > 0) { const low = this.allies(f).filter((a) => !a.decoy).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0]; if (low) this.heal(low, dealt * 0.3, f); }
     if (f.traits.o_fire) this.addDot(tg, "burn", tg.maxHp * f.traits.o_fire, 3, f);
     if (f.traits.o_poison) { this.addDot(tg, "poison", tg.maxHp * f.traits.o_poison, 3, f); tg.griev = this.time + 3; }
-    if (f.fxs.has("morello")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 3, f); tg.griev = this.time + 3; }
+    if (f.fxs.has("morello")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 10, f); tg.griev = this.time + 10; }
+    if (f.fxs.has("redbuff")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 5, f); tg.griev = Math.max(tg.griev, this.time + 5); }
+    if (f.fxs.has("voidstaff")) tg.mrShred = this.time + 5;
+    if (f.fxs.has("lastwhisper")) tg.sunder = this.time + 3;
     return dealt;
   }
 
@@ -674,10 +710,11 @@ export class ArenaBattle {
 
   private cast(f: Fighter) {
     const sp = f.unit.spell;
-    f.mana = f.fxs.has("blue") ? 10 : 0;
+    const spent = f.maxMana;
+    f.mana = 0;
     f.castLock = 0.45;
     // ionic spark: enemies near an ionic carrier get struck when they cast
-    for (const e of this.enemies(f)) if (e.fxs.has("ionic") && dist(e, f) <= 2) this.damage(e, f, 60, "magic", {});
+    for (const e of this.enemies(f)) if (e.fxs.has("ionic") && dist(e, f) <= 2) this.damage(e, f, spent * 1.5, "magic", {});
     if (!f.alive) return;
     f.casts++;
     // twists: growing, every third cast doubled, kills and haste give mana back, an echo
@@ -686,7 +723,6 @@ export class ArenaBattle {
     if (sp.twist === "overload" && f.casts % 3 === 0) mult *= 2;
     const foes = sp.twist === "refund" ? this.enemies(f).length : 0;
     const { targets, at } = this.runSpell(f, mult);
-    if (f.fxs.has("blue")) f.mana = Math.min(f.maxMana, f.mana + 10);
     if (sp.twist === "refund") f.mana = Math.min(f.maxMana - 1, f.mana + f.maxMana * 0.4 * Math.max(0, foes - this.enemies(f).length));
     if (sp.twist === "haste") f.mana = Math.min(f.maxMana - 1, f.mana + f.maxMana * 0.25);
     this.events.push({ t: "cast", uid: f.uid, spell: sp, targets: [...targets], at });

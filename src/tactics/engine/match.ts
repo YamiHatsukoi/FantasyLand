@@ -9,7 +9,7 @@
 import { ArenaBattle, type Fighter, type PlacedUnit, type TeamMods, type TeamSetup } from "./combat";
 import { AUGMENTS, type AugTier, type Augment } from "./augments";
 import { COLS, HALF, ROWS } from "./hex";
-import { EMBLEMS, FINISHED, ITEMS, combine, isComponent, isTool } from "./items";
+import { ARTIFACT_LIST, EMBLEMS, FINISHED, ITEMS, combine, isComponent, isTool } from "./items";
 import { tierOf } from "./rank";
 import { TRAITS, traitTier } from "./traits";
 import type { ArenaUnit, Star } from "./types";
@@ -90,6 +90,8 @@ export interface Player {
   stats: PlayerStats;
   /** What the last round paid, part by part (for the screen). */
   lastIncome?: Income;
+  /** Hiệu ứng lâu dài của Lõi (Học Kiên Nhẫn, Vé Vàng, Ghế Pandora…): khoá → giá trị. */
+  ax?: Record<string, number>;
   /**
    * CPU personality. Grade: how well it plays (a strong CPU also gets extra gold and items).
    * Style: "econ" levels on the usual curve and rolls down at 4-2; "fast" saves and levels
@@ -278,7 +280,7 @@ export const currentKind = (m: MatchState) => roundKind(m.stage, m.round);
 // ------------------------------------------------------------ board helpers
 export const onBoard = (p: Player) => p.units.filter((u) => u.bench < 0);
 export const onBench = (p: Player) => p.units.filter((u) => u.bench >= 0);
-export const boardSize = (p: Player) => Math.min(COLS * HALF, p.level + p.boardBonus + onBoard(p).filter((u) => u.items.includes("crown")).length);
+export const boardSize = (p: Player) => Math.min(COLS * HALF, p.level + p.boardBonus + onBoard(p).filter((u) => u.items.some((i) => ITEMS[i]?.fx === "crown")).length);
 /** Bench places: 9, more for the better CPUs at high ranks (room to hold copies for three stars). */
 export const benchSize = (p: Player) => BENCH + (p.extraBench ?? 0);
 const freeBench = (p: Player) => { for (let i = 0; i < benchSize(p); i++) if (!p.units.some((u) => u.bench === i)) return i; return -1; };
@@ -332,7 +334,7 @@ export function combineStars(m: MatchState, p: Player): Owned[] {
   for (let again = true; again;) {
     again = false;
     const groups = new Map<string, Owned[]>();
-    for (const u of p.units) if (u.star < 4) { const k = `${u.unitId}|${u.star}`; groups.set(k, [...(groups.get(k) ?? []), u]); }
+    for (const u of p.units) if (u.star < 4 && !(p.ax?.noStar3 && u.star >= 2)) { const k = `${u.unitId}|${u.star}`; groups.set(k, [...(groups.get(k) ?? []), u]); }
     for (const g of groups.values()) {
       if (g.length < 3) continue;
       const three = g.sort((a, b) => (a.bench < 0 ? 0 : 1) - (b.bench < 0 ? 0 : 1) || a.uid - b.uid).slice(0, 3);
@@ -396,6 +398,7 @@ export function sell(_m: MatchState, p: Player, uid: number): string | null {
 }
 
 export function reroll(m: MatchState, p: Player, free = false): string | null {
+  if (!free && p.ax?.rollChance && rnd(m) < p.ax.rollChance) free = true; // Vé Vàng
   if (!free) {
     if (p.freeRollsLeft > 0) p.freeRollsLeft--;
     else if (p.gold < REROLL_COST) return "Không đủ vàng.";
@@ -408,16 +411,26 @@ export function reroll(m: MatchState, p: Player, free = false): string | null {
 
 export function buyXp(_m: MatchState, p: Player): string | null {
   if (p.level >= MAX_LEVEL) return "Đã tối đa cấp.";
-  if (p.gold < XP_COST) return "Không đủ vàng.";
-  p.gold -= XP_COST;
+  const cost = xpCost(p);
+  if (p.gold < cost) return "Không đủ vàng.";
+  p.gold -= cost;
   p.stats.xpBought++;
   gainXp(p, 4);
   return null;
 }
 
+/** Giá mua 4 kinh nghiệm (Lõi Thăng Tiến giảm giá). */
+export const xpCost = (p: Player) => Math.max(1, XP_COST - (p.ax?.xpDiscount ?? 0));
+/** Máu người chơi tối đa (Lõi Người Khổng Lồ Tí Hon nâng lên). */
+export const hpCap = (p: Player) => MAX_HP + (p.ax?.maxHp ?? 0);
+
 function gainXp(p: Player, n: number) {
   p.xp += n;
-  while (p.level < MAX_LEVEL && p.xp >= XP_NEXT[p.level]) { p.xp -= XP_NEXT[p.level]; p.level++; }
+  while (p.level < MAX_LEVEL && p.xp >= XP_NEXT[p.level]) {
+    p.xp -= XP_NEXT[p.level]; p.level++;
+    if (p.ax?.lvlHp) p.hp = Math.min(hpCap(p), p.hp + p.ax.lvlHp);
+    if (p.ax?.lvlRolls) p.freeRollsLeft += p.ax.lvlRolls;
+  }
   if (p.level >= MAX_LEVEL) p.xp = 0;
 }
 
@@ -490,6 +503,13 @@ export function giveItem(_m: MatchState, p: Player, index: number, uid: number):
     if (!o.items.length) return "Tướng này không mang trang bị nào.";
     p.items.splice(index, 1);
     p.items.push(...o.items);
+    o.items = [];
+    return null;
+  }
+  if (ITEMS[item].fx === "reforge") {
+    if (!o.items.length) return "Tướng này không mang trang bị nào.";
+    p.items.splice(index, 1);
+    p.items.push(...o.items.map((it) => (it === "thief" ? it : sameKindItem(_m, it))));
     o.items = [];
     return null;
   }
@@ -593,7 +613,7 @@ function randomEmblem(m: MatchState, group?: string): string {
   const em = EMBLEMS().filter((e) => !group || TRAITS[e.trait!].group === group);
   return pick(m, em).id;
 }
-const randomComponent = (m: MatchState) => pick(m, ["sword", "bow", "rod", "tear", "vest", "cloak", "belt", "glove", "sword", "bow", "rod", "vest", "belt", "seal"]);
+const randomComponent = (m: MatchState) => pick(m, ["sword", "bow", "rod", "tear", "vest", "cloak", "belt", "glove", "sword", "bow", "rod", "vest", "belt", "seal", "pan"]);
 const randomFinished = (m: MatchState) => pick(m, FINISHED().filter((i) => i.fx !== "thief")).id;
 
 function poolUnit(m: MatchState, p: Player, cost: number): string | null {
@@ -603,6 +623,7 @@ function poolUnit(m: MatchState, p: Player, cost: number): string | null {
 }
 
 function applyAugment(m: MatchState, p: Player, a: Augment) {
+  const ax = (p.ax ??= {});
   for (const fx of a.fx) {
     switch (fx.k) {
       case "gold": p.gold += fx.n; p.stats.goldEarned += fx.n; break;
@@ -611,7 +632,38 @@ function applyAugment(m: MatchState, p: Player, a: Augment) {
       case "xp": gainXp(p, fx.n); break;
       case "units": for (let i = 0; i < fx.n; i++) { const id = poolUnit(m, p, fx.cost); if (!id) continue; if (p.pool[id] !== undefined) p.pool[id]--; if (!addUnit(m, p, id)) p.gold += fx.cost; } break;
       case "boardSize": p.boardBonus += fx.n; break;
-      case "hp": p.hp = Math.min(MAX_HP, p.hp + fx.n); break;
+      case "hp": p.hp = Math.min(hpCap(p), p.hp + fx.n); break;
+      case "maxHp": ax.maxHp = (ax.maxHp ?? 0) + fx.n; p.hp += fx.n; break;
+      case "artifact": for (let i = 0; i < fx.n; i++) p.items.push(pick(m, ARTIFACT_LIST()).id); break;
+      case "tools": for (let i = 0; i < fx.n; i++) p.items.push(fx.id); break;
+      case "setStreak": p.streak = Math.max(p.streak, fx.n); p.stats.bestStreak = Math.max(p.stats.bestStreak, p.streak); break;
+      case "goldLoss": p.gold = Math.max(0, p.gold - (fx.byStage[Math.min(fx.byStage.length - 1, m.stage)] ?? 0)); break;
+      case "noStar3": ax.noStar3 = 1; break;
+      case "recombobulate": recombobulate(m, p); break;
+      case "randomAug": {
+        const cands = AUGMENTS.filter((x) => x.tier === fx.tier && !p.augments.includes(x.id) && !x.fx.some((e) => e.k === "randomAug"));
+        if (cands.length) { const got = pick(m, cands); p.augments.push(got.id); applyAugment(m, p, got); }
+        break;
+      }
+      case "incomeLow": ax.incomeLow = fx.low; ax.incomeHigh = fx.high; ax.incomeUnder = fx.under; break;
+      case "rollChance": ax.rollChance = Math.min(0.9, (ax.rollChance ?? 0) + fx.p); break;
+      case "xpDiscount": ax.xpDiscount = (ax.xpDiscount ?? 0) + fx.n; break;
+      case "onLevel": ax.lvlHp = (ax.lvlHp ?? 0) + fx.hp; ax.lvlRolls = (ax.lvlRolls ?? 0) + fx.rolls; break;
+      case "pandoraBench": ax.pandoraBench = 1; break;
+      case "pandoraItems": ax.pandoraItems = 1; break;
+      case "afterPvp": ax.afterHp = (ax.afterHp ?? 0) + fx.hp; ax.afterGold = (ax.afterGold ?? 0) + fx.gold; break;
+      case "pvpXp": ax.pvpWin = (ax.pvpWin ?? 0) + fx.win; ax.pvpLose = (ax.pvpLose ?? 0) + fx.lose; break;
+      case "lossBonus": ax.lossGold = (ax.lossGold ?? 0) + fx.gold; ax.lossRolls = (ax.lossRolls ?? 0) + fx.rolls; break;
+      case "benchXp": if (fx.when === "full") ax.benchFull = (ax.benchFull ?? 0) + fx.n; else ax.benchEmpty = (ax.benchEmpty ?? 0) + fx.n; break;
+      case "celestial": p.mods.omnivamp = (p.mods.omnivamp ?? 0) + fx.vamp; p.mods.overheal = Math.max(p.mods.overheal ?? 0, fx.cap); break;
+      case "lotus": p.mods.crit = (p.mods.crit ?? 0) + fx.crit; p.mods.critDmg = (p.mods.critDmg ?? 0) + fx.critDmg; p.mods.precision = true; break;
+      case "secondWind": p.mods.secondWind = { v: fx.v, at: fx.at }; break;
+      case "exiles": p.mods.exiles = fx.shield; break;
+      case "pairs": p.mods.pairs = { as: fx.as, armor: fx.armor }; break;
+      case "accel": p.mods.accel = (p.mods.accel ?? 0) + fx.v; break;
+      case "ascend": p.mods.ascend = { v: fx.v, at: fx.at }; break;
+      case "builtDiff": p.mods.builtDiff = { hp: fx.hp, as: fx.as }; break;
+      case "united": p.mods.united = { ad: fx.ad, ap: fx.ap }; break;
       case "income": p.income += fx.n; break;
       case "freeRolls": p.freeRolls += fx.n; p.freeRollsLeft += fx.n; break;
       case "interestCap": p.interestCap += fx.n; break;
@@ -623,6 +675,22 @@ function applyAugment(m: MatchState, p: Player, a: Augment) {
       case "traitBonus": p.mods.traitBonus = (p.mods.traitBonus ?? 0) + fx.n; break;
     }
   }
+}
+
+/** Máy Tái Tổ Hợp: mỗi tướng trên sân thành tướng ngẫu nhiên đắt hơn 1 vàng (giữ sao, trang bị). */
+function recombobulate(m: MatchState, p: Player) {
+  for (const o of onBoard(p)) {
+    const u = arenaUnit(o.unitId)!;
+    const cost = Math.min(5, u.cost + 1);
+    const cands = arenaUnits().filter((x) => x.cost === cost && x.id !== u.id);
+    if (!cands.length) continue;
+    const to = pick(m, cands).id;
+    const n = 3 ** (o.star - 1);
+    p.pool[o.unitId] = (p.pool[o.unitId] ?? 0) + n;
+    p.pool[to] = Math.max(0, (p.pool[to] ?? 0) - n);
+    o.unitId = to;
+  }
+  combineStars(m, p);
 }
 
 // ------------------------------------------------------------ round flow
@@ -652,6 +720,8 @@ function startRound(m: MatchState) {
     }
     p.freeRollsLeft = p.freeRolls + (p.bonusRolls ?? 0);
     p.bonusRolls = 0;
+    if (p.ax?.pandoraBench && !(m.stage === 1 && m.round === 1)) pandoraBench(m, p);
+    if (p.ax?.pandoraItems && !(m.stage === 1 && m.round === 1)) p.items = p.items.map((it) => (isTool(it) ? it : sameKindItem(m, it)));
     if (!p.locked || p.shop.every((s) => !s)) rollShop(m, p);
     p.locked = false;
   }
@@ -683,7 +753,9 @@ export function roundIncome(_m: MatchState, p: Player): Income {
   const base = 5; // every round, before interest and streaks
   const interest = interestOf(p);
   const streak = streakGold(p.streak);
-  return { base, interest, streak, extra: p.income, total: base + interest + streak + p.income };
+  const low = p.ax?.incomeUnder ? (p.gold < p.ax.incomeUnder ? p.ax.incomeLow : p.ax.incomeHigh) : 0;
+  const extra = p.income + low;
+  return { base, interest, streak, extra, total: base + interest + streak + extra };
 }
 
 /** The player has finished planning: CPUs plan, fights are made, combat begins. */
@@ -794,8 +866,16 @@ export function resolveCombat(m: MatchState) {
     const B = m.players[f.b];
     if (w === 0) { win(m, A, f.ghost ? null : B, dmg); if (!f.ghost) lose(B); }
     else if (w === 1) { lose(A, f.ghost ? undefined : B, dmg); if (!f.ghost) win(m, B, A, 0); }
+    afterPvp(A, w === 0);
+    if (!f.ghost) afterPvp(B, w === 1);
     else { hurt(A, stageDmg); A.streak = 0; if (!f.ghost) { hurt(B, stageDmg); B.streak = 0; } }
     if (!f.ghost) { A.lastOpp = [...A.lastOpp, B.id].slice(-3); B.lastOpp = [...B.lastOpp, A.id].slice(-3); }
+  }
+  // Lõi: kinh nghiệm theo hàng chờ đầy / trống sau mỗi trận
+  for (const p of alivePlayers(m)) {
+    const n = onBench(p).length;
+    if (p.ax?.benchFull && n >= benchSize(p)) gainXp(p, p.ax.benchFull);
+    if (p.ax?.benchEmpty && n === 0) gainXp(p, p.ax.benchEmpty);
   }
   // eliminations: those who fell this round share the places below the survivors, more HP lost = lower
   const fallen = m.players.filter((p) => !p.place && p.hp <= 0).sort((a, b) => a.hp - b.hp || hpBefore[a.id] - hpBefore[b.id]);
@@ -821,6 +901,41 @@ function keepGains(_m: MatchState, p: Player, b: ArenaBattle, side: 0 | 1) {
 }
 
 function hurt(p: Player, n: number) { p.hp -= n; p.stats.taken += n; }
+/** Lõi tác động sau mỗi trận giao đấu (không tính đánh quái). */
+function afterPvp(p: Player, won: boolean) {
+  const ax = p.ax;
+  if (!ax || p.hp <= 0) return;
+  if (ax.afterHp) p.hp = Math.min(hpCap(p), p.hp + ax.afterHp);
+  if (ax.afterGold) { p.gold += ax.afterGold; p.stats.goldEarned += ax.afterGold; }
+  if (ax.pvpWin && won) gainXp(p, ax.pvpWin);
+  if (ax.pvpLose && !won) gainXp(p, ax.pvpLose);
+  if (!won && ax.lossGold) { p.gold += ax.lossGold; p.stats.goldEarned += ax.lossGold; p.bonusRolls = (p.bonusRolls ?? 0) + (ax.lossRolls ?? 0); }
+}
+/** Ghế Của Pandora: tướng ở 3 ô phải hàng chờ đổi thành tướng ngẫu nhiên cùng giá. */
+function pandoraBench(m: MatchState, p: Player) {
+  const from = benchSize(p) - 3;
+  for (const o of p.units) {
+    if (o.bench < from) continue;
+    const u = arenaUnit(o.unitId)!;
+    const cands = arenaUnits().filter((x) => x.cost === u.cost && x.id !== u.id && (p.pool[x.id] ?? 0) >= 3 ** (o.star - 1));
+    if (!cands.length) continue;
+    const to = pick(m, cands).id;
+    p.pool[o.unitId] = (p.pool[o.unitId] ?? 0) + 3 ** (o.star - 1);
+    p.pool[to] -= 3 ** (o.star - 1);
+    o.unitId = to;
+  }
+  combineStars(m, p);
+}
+/** Một món ngẫu nhiên cùng loại (mảnh ra mảnh, món ra món, ấn ra ấn, tạo tác ra tạo tác). */
+function sameKindItem(m: MatchState, it: string): string {
+  const x = ITEMS[it];
+  if (!x) return it;
+  if (x.component) return randomComponent(m);
+  if (x.fx === "emblem") return randomEmblem(m);
+  if (x.artifact) return pick(m, ARTIFACT_LIST()).id;
+  if (x.fx === "crown") return it;
+  return randomFinished(m);
+}
 function win(_m: MatchState, p: Player, foe: Player | null, dmg: number) {
   p.stats.wins++;
   p.streak = p.streak > 0 ? p.streak + 1 : 1;
@@ -1207,17 +1322,22 @@ function cpuItems(m: MatchState, p: Player) {
 
 function cpuPlace(m: MatchState, p: Player) {
   // choose the board: strongest units, favouring shared traits
-  const size = boardSize(p);
+  // số chỗ tính theo đội hình sẽ ra sân (tướng cầm món Chiến Thuật mới mở thêm chỗ)
+  const hasCrown = (o: Owned) => o.items.some((i) => ITEMS[i]?.fx === "crown");
+  const base = Math.min(COLS * HALF, p.level + p.boardBonus);
   const chosen: Owned[] = [];
   const left = [...p.units];
   const unique = (o: Owned) => !chosen.some((c) => c.unitId === o.unitId);
-  while (chosen.length < size && left.length) {
+  while (chosen.length < Math.min(COLS * HALF, base + chosen.filter(hasCrown).length) && left.length) {
     const counts: Record<string, number> = {};
     for (const c of chosen) for (const t of arenaUnit(c.unitId)!.traits) counts[t] = (counts[t] ?? 0) + 1;
     const score = (o: Owned) => unitPower(o) + arenaUnit(o.unitId)!.traits.reduce((s, t) => s + (unique(o) && counts[t] ? (traitTier(t, counts[t] + 1) > traitTier(t, counts[t]) ? 3 : 1) : 0), 0) * (p.skill ?? 0.5);
     left.sort((a, b) => score(b) - score(a));
     chosen.push(left.shift()!);
   }
+  // không đủ chỗ trên hàng chờ (vd. món Chiến Thuật vừa đổi chủ): bán bớt tướng yếu nhất
+  const rest = p.units.filter((o) => !chosen.includes(o)).sort((a, b) => unitPower(a) - unitPower(b));
+  while (rest.length > benchSize(p)) sell(m, p, rest.shift()!.uid);
   // everything to the bench first, then place
   let slot = 0;
   for (const o of p.units) { if (!chosen.includes(o)) { o.bench = slot++; } }

@@ -437,7 +437,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           planning ? h("button", { class: "tf-btn gold ready", type: "button", onclick: tryReady }, "Sẵn sàng") : null),
         h("div", { class: "tf-shop-row" },
           h("div", { class: "tf-shop-side" },
-            h("button", { class: "tf-act xp", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") }, h("b", null, "Mua KN"), h("span", null, h("i", { class: "coin" }), String(M.XP_COST))),
+            h("button", { class: "tf-act xp", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") }, h("b", null, "Mua KN"), h("span", null, h("i", { class: "coin" }), String(M.xpCost(p)))),
             h("button", { class: "tf-act roll", type: "button", disabled: !planning, onclick: () => act(M.reroll(m, p), "click") }, h("b", null, "Làm mới"), h("span", null, p.freeRollsLeft > 0 ? `miễn phí ×${p.freeRollsLeft}` : h("span", null, h("i", { class: "coin" }), String(M.REROLL_COST))))),
           h("div", { class: "tf-cards" }, cards)));
     }

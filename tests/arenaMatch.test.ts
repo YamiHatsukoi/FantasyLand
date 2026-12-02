@@ -184,3 +184,41 @@ describe("arena match", () => {
     for (const p of back.players) expect(p.pool).toBe(back.players[0].pool);
   });
 });
+
+describe("Tactics Fantasy: Lõi và trang bị Mùa 18", () => {
+  it("mỗi Lõi chọn được và trận vẫn chạy tới cuối", async () => {
+    const { AUGMENTS } = await import("../src/tactics/engine/augments");
+    AUGMENTS.forEach((a, i) => {
+      const m = M.newMatch({ deck: M.fullDeck(), name: "Tôi", rankStep: 30, seed: 900 + i });
+      const p = M.human(m);
+      p.augmentOffer = [a.id];
+      expect(M.pickAugment(m, p, a.id), a.id).toBeNull();
+      for (let g = 0; m.phase !== "end" && g < 120; g++) {
+        if (m.phase === "carousel") M.pickCarousel(m, m.carousel!.findIndex((c) => c.takenBy === null));
+        else if (m.phase === "plan" || m.phase === "augment") { M.cpuPlan(m, p); M.ready(m); }
+        else if (m.phase === "combat") M.resolveCombat(m);
+        else M.nextRound(m);
+        check(m);
+        if (p.place) break;
+      }
+      expect(p.gold, a.id).toBeGreaterThanOrEqual(0);
+    });
+  }, 120000);
+  it("Lò Đúc Lại đổi trang bị cùng loại; Xẻng / Chảo ghép ấn", () => {
+    const m = M.newMatch({ deck: M.fullDeck(), name: "Tôi", rankStep: 0, seed: 5 });
+    const p = M.human(m);
+    p.units = []; p.gold = 50;
+    p.shop[0] = p.deck[0];
+    M.buy(m, p, 0);
+    const u = p.units[0];
+    u.items = ["sword", "deathblade"];
+    p.items = ["reforge"];
+    expect(M.giveItem(m, p, 0, u.uid)).toBeNull();
+    expect(u.items.length).toBe(0);
+    expect(p.items.length).toBe(2);
+    expect(ITEMS[p.items[0]].component).toBe(true);
+    expect(ITEMS[p.items[1]].component).toBeFalsy();
+    expect(ITEMS["em_t_hoa"].parts).toEqual(["seal", "sword"]);
+    expect(ITEMS["em_h_xathu"].parts).toEqual(["pan", "bow"]);
+  });
+});

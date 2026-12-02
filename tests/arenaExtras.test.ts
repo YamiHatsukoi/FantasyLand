@@ -28,12 +28,12 @@ describe("arena extras", () => {
     u.items = ["rapidfire", "bloodthirster"];
     const pv = M.unitPreview(p, u.uid)!;
     expect(pv.now.as).toBeCloseTo(pv.base.as * (1 + ITEMS.rapidfire.stats.as!));
-    expect(pv.now.omnivamp).toBeCloseTo(0.22);
-    expect(pv.now.ad).toBe(pv.base.ad + ITEMS.bloodthirster.stats.ad!);
+    expect(pv.now.omnivamp).toBeCloseTo(ITEMS.bloodthirster.stats.vamp!);
+    expect(pv.now.ad).toBe(Math.round(pv.base.ad * (1 + ITEMS.bloodthirster.stats.adp!)));
     expect(pv.now.range).toBe(pv.base.range + 1);
     // bench units get a preview too
     M.moveUnit(m, p, u.uid, { bench: 2 });
-    expect(M.unitPreview(p, u.uid)!.now.omnivamp).toBeCloseTo(0.22);
+    expect(M.unitPreview(p, u.uid)!.now.omnivamp).toBeCloseTo(ITEMS.bloodthirster.stats.vamp!);
     expect(itemStatText("rapidfire")).toContain("tốc đánh");
   });
 
@@ -42,8 +42,7 @@ describe("arena extras", () => {
     const b = new ArenaBattle({ units: [{ unitId: id, star: 1, x: 3, y: 7, items: ["guinsoo"] }] }, { units: [{ unitId: id, star: 3, x: 3, y: 0, items: [] }] }, 7);
     const f = b.fighters[0];
     for (let i = 0; i < 120; i++) b.step();
-    expect(f.stacks).toBeGreaterThan(0);
-    expect(b.attackSpeed(f)).toBeGreaterThan(f.as);
+    expect(b.attackSpeed(f)).toBeGreaterThan(f.as * 1.3); // Cuồng Đao: +7% mỗi giây
   });
 
   it("assassins start where they were placed and leap over at the start", () => {
