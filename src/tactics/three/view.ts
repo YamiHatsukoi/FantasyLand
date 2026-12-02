@@ -176,6 +176,8 @@ export class TacticsView {
   preview = false;
   /** Cửa hàng mở: máy quay chỉ đóng khung nửa sân mình + hàng chờ. */
   focusMine = false;
+  /** Sảnh: ô của tướng đứng khoe (máy quay cận vào tướng). */
+  showcase: { x: number; y: number } | null = null;
   resize(w: number, h: number) {
     this.w = Math.max(1, w); this.h = Math.max(1, h);
     this.renderer.setSize(this.w, this.h, false);
@@ -198,6 +200,12 @@ export class TacticsView {
     const dist = dist0 * (this.preview ? 1.4 : 1);
     this.camLook.set(0, 0, this.focusMine ? (zMin + zMax) / 2 + HEX * 0.35 : HEX * 1.25);
     this.camBase.set(0, Math.sin(pitch) * dist, this.camLook.z + Math.cos(pitch) * dist);
+    if (this.showcase) {
+      // sảnh: máy quay hạ thấp, cận vào tướng đứng khoe; tướng lệch sang phải khung hình (chừa chỗ menu bên trái)
+      const hp = hexPos(this.showcase.x, this.showcase.y), side = this.w > this.h ? 2.6 : 0;
+      this.camLook.set(hp.x - side, 1.15, hp.z);
+      this.camBase.set(hp.x - side - 1.2, 3.4, hp.z + 9.5);
+    }
     this.camera.position.copy(this.camBase);
     this.camera.lookAt(this.camLook);
     // dời tâm ảnh lên / xuống cho khớp phần trống giữa thanh trên và cửa hàng

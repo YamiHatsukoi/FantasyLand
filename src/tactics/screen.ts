@@ -171,52 +171,58 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   }
 
   // ---------------------------------------------------------- sảnh
+  /** Rời sảnh: tắt máy quay cận tướng khoe, hiện lại thanh máu. */
+  function leaveLobby() { view.showcase = null; el.classList.remove("lobby"); }
   function lobby() {
     mode = "lobby";
     playMusic("title");
-    view.insets = { top: 0, bottom: 0 };
-    fit();
     view.setBattle(null);
     view.hideCarousel();
-    view.preview = false; view.focusMine = false; fit();
+    view.preview = false; view.focusMine = false;
+    view.insets = { top: 0, bottom: 0 };
     view.setArena(arenaOf(save.arena));
-    // vài tướng đứng khoe trên sân
-    const show = [...arenaUnits()].sort(() => Math.random() - 0.5).slice(0, 8);
-    view.plan.mine = show.map((u, i) => ({ uid: i + 1, unitId: u.id, star: (1 + (u.cost >= 4 ? 1 : 0)) as Star, items: [], x: [1, 3, 5, 2, 4, 0, 6, 3][i], y: [4, 4, 4, 5, 5, 6, 6, 6][i], bench: -1 }));
+    // một tướng 3 sao đứng khoe giữa sảnh (như linh thú ở sảnh TFT), máy quay cận vào
+    const pool = arenaUnits().filter((u) => u.cost >= 4);
+    const hero = pool[Math.floor(Math.random() * pool.length)];
+    view.plan.mine = [{ uid: 1, unitId: hero.id, star: 3 as Star, items: [], x: 3, y: 5, bench: -1 }];
     view.plan.enemy = [];
+    view.showcase = { x: 3, y: 5 };
+    el.classList.add("lobby");
+    fit();
     tick = (dt) => view.frame(dt);
     const r = save.rank;
     const saved = loadMatch(session);
-    ui.replaceChildren(h("div", { class: "tf-lobby" },
-      h("div", { class: "tf-lobby-top" },
-        h("button", { class: "tf-icon-btn", type: "button", title: "Về menu chọn game", onclick: hooks.leave }, "←"),
-        h("div", { class: "tf-logo" }, h("span", null, "Tactics"), h("b", null, "Fantasy"))),
-      h("div", { class: "tf-lobby-card" },
-        h("div", { class: "tf-rank" },
-          h("div", { class: "ic" }, rankIcon(r.step)),
-          h("div", { class: "grow" },
-            h("div", { class: "nm" }, rankName(r.step)),
-            h("div", { class: "tf-bar lp" }, h("i", { style: `width:${Math.min(100, r.lp)}%` }), h("span", null, `${r.lp} / ${POINTS_PER_DIV} điểm`)),
-            h("div", { class: "sub" }, `Bậc ${tierOf(r.step) + 1}/${TIERS} · ${save.played} trận · top 1: ${save.top1} · top 4: ${save.top4}`),
-            h("div", { class: "tf-gems" }, "💎 ", h("b", null, String(save.gems)), " Ngọc"))),
-        saved
-          ? h("div", { class: "tf-resume" },
-            h("div", null, `Trận đang dở: vòng ${M.roundLabel(saved)}, máu ${Math.max(0, M.human(saved).hp)}`),
-            h("button", { class: "tf-btn gold big", type: "button", onclick: () => runMatch(saved) }, "Tiếp tục trận"),
-            h("button", { class: "tf-btn", type: "button", onclick: async () => { if (await confirmBox("Bỏ trận", "Bỏ trận đang dở sẽ tính là hạng 8. Chắc chứ?", "Bỏ trận")) finishMatch(saved, 8); } }, "Bỏ trận"))
-          : h("button", { class: "tf-btn gold big", type: "button", onclick: startMatch }, "Tìm trận"),
-        h("div", { class: "tf-lobby-menu" },
-          h("button", { class: "tf-btn gold", type: "button", onclick: openArenas }, "Sân đấu"),
-          h("button", { class: "tf-btn", type: "button", onclick: openCollection }, "Bộ sưu tập tướng"),
-          h("button", { class: "tf-btn", type: "button", onclick: openTraits }, "Tộc hệ"),
-          h("button", { class: "tf-btn", type: "button", onclick: openItems }, "Trang bị"),
-          h("button", { class: "tf-btn", type: "button", onclick: openAugments }, "Lõi"),
-          h("button", { class: "tf-btn", type: "button", onclick: openRules }, "Cách chơi")),
-        h("label", { class: "tf-check" }, h("input", { type: "checkbox", checked: save.timer, onchange: (e: Event) => { save.timer = (e.target as HTMLInputElement).checked; storeSave(session, save); } }), " Giới hạn thời gian mỗi vòng (như TFT)"))));
+    const lpPct = Math.min(100, (r.lp / POINTS_PER_DIV) * 100);
+    const mi = (ic: string, title: string, sub: Node | string, onclick: () => void, extra?: Node) =>
+      h("button", { class: "g-mi", type: "button", onclick }, h("span", { class: "ring" }, typeof ic === "string" && ic.length > 2 ? icon(ic) : ic),
+        h("span", { class: "t" }, h("b", null, title), extra ?? null, h("small", null, sub)));
+    const mini = (ic: string, label: string, onclick: () => void) => h("button", { class: "g-mini", type: "button", onclick }, h("span", { class: "ring" }, icon(ic)), h("small", null, label));
+    ui.replaceChildren(h("div", { class: "g-lobby" },
+      h("div", { class: "g-topbar" },
+        h("button", { class: "g-back", type: "button", title: "Về menu chọn game", onclick: () => { leaveLobby(); hooks.leave(); } }, icon("back")),
+        h("div", { class: "g-me" }, h("span", { class: "av" }, rankIcon(r.step)), h("div", null, h("b", null, session.username), h("small", null, rankName(r.step)))),
+        h("div", { class: "g-logo g-sh" }, h("small", null, "Tactics"), h("b", null, "Fantasy")),
+        h("div", { class: "g-gems", title: "Ngọc: thắng trận để nhận, dùng mua sân đấu" }, icon("gem"), h("b", null, String(save.gems)))),
+      h("div", { class: "g-menu" },
+        mi("crown", "XẾP HẠNG", `${rankName(r.step)} · ${r.lp}/${POINTS_PER_DIV}`, () => popup(ui, h("div", null, h("h3", null, "Xếp hạng"),
+          h("p", null, `${rankName(r.step)} (bậc ${tierOf(r.step) + 1}/${TIERS}), ${r.lp}/${POINTS_PER_DIV} điểm.`),
+          h("p", { class: "muted" }, `${save.played} trận · top 1: ${save.top1} lần · top 4: ${save.top4} lần. Lọt top 4 được cộng điểm, hạng thấp bị trừ.`))),
+          h("i", { class: "bar" }, h("i", { style: `width:${lpPct}%` }))),
+        mi("store", "CỬA HÀNG SÂN", `${save.arenas.length}/${ARENAS.length} sân · đang dùng ${arenaOf(save.arena).name}`, openArenas),
+        mi("book", "BỘ SƯU TẬP", "60 tướng, chiêu và chỉ số", openCollection),
+        h("div", { class: "g-minis" }, mini("hex", "Tộc hệ", openTraits), mini("sword", "Trang bị", openItems), mini("gem", "Lõi", openAugments), mini("scroll", "Cách chơi", openRules))),
+      h("div", { class: "g-playbox" },
+        saved ? h("div", { class: "g-resume g-sh" }, `Trận đang dở · vòng ${M.roundLabel(saved)} · máu ${Math.max(0, M.human(saved).hp)}`,
+          h("button", { type: "button", onclick: async () => { if (await confirmBox("Bỏ trận", "Bỏ trận đang dở sẽ tính là hạng 8. Chắc chứ?", "Bỏ trận")) { leaveLobby(); finishMatch(saved, 8); } } }, "Bỏ trận")) : null,
+        h("div", { class: "row" },
+          h("button", { class: `g-mode ${save.timer ? "on" : ""}`, type: "button", title: "Giới hạn thời gian mỗi vòng", onclick: () => { save.timer = !save.timer; storeSave(session, save); lobby(); } },
+            h("span", { class: "ring" }, icon("clock")), h("small", null, save.timer ? "CÓ GIỜ" : "KHÔNG GIỜ")),
+          h("button", { class: "g-play", type: "button", onclick: () => { leaveLobby(); if (saved) runMatch(saved); else startMatch(); } }, h("span", null, saved ? "TIẾP TỤC" : "CHƠI"))))));
   }
 
   /** Cửa hàng sân: danh sách dưới đáy, bấm sân nào thì sân đó dựng ngay phía sau để xem thử. */
   function openArenas() {
+    leaveLobby();
     mode = "lobby";
     let tier: ArenaTier | 0 = 0;
     let pick: ArenaTheme = arenaOf(save.arena);
@@ -331,6 +337,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   }
   let gemsWon = 0;
   function showEnd(m: M.MatchState, change: ReturnType<typeof applyResult>) {
+    leaveLobby();
     mode = "end";
     const s = M.summary(m);
     sfx(s.place <= 4 ? "victory" : "defeat");
@@ -340,21 +347,33 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     view.focusMine = false; view.insets = { top: 0, bottom: 0 }; fit();
     tick = (dt) => view.frame(dt);
     const st = s.stats;
-    ui.replaceChildren(h("div", { class: "tf-end" },
-      h("div", { class: `place p${s.place}` }, h("small", null, "Hạng"), String(s.place)),
-      h("div", { class: "msg" }, s.place === 1 ? "Vô địch!" : s.place <= 4 ? "Lọt top 4" : "Lần sau sẽ tốt hơn"),
-      h("div", { class: "tf-rank" }, h("div", { class: "ic" }, rankIcon(change.after.step)),
-        h("div", { class: "grow" }, h("div", { class: "nm" }, rankName(change.after.step), h("span", { class: change.delta >= 0 ? "good" : "bad" }, ` ${change.delta >= 0 ? "+" : ""}${change.delta}`)),
-          change.promoted ? h("div", { class: "good" }, "Thăng hạng!") : change.demoted ? h("div", { class: "bad" }, "Rớt hạng") : null,
-          h("div", { class: "tf-bar lp" }, h("i", { style: `width:${change.after.lp}%` }), h("span", null, `${change.after.lp} / ${POINTS_PER_DIV}`)))),
-      h("div", { class: "tf-gems big" }, "💎 ", h("b", null, `+${gemsWon}`), ` Ngọc (đang có ${save.gems}) · dùng để mua sân đấu`),
-      h("div", { class: "tf-endstats" }, ([["Trụ tới vòng", s.rounds], ["Thắng / thua", `${st.wins} / ${st.losses}`], ["Chuỗi thắng dài nhất", st.bestStreak], ["Sát thương lên người chơi", st.dealt], ["Vàng kiếm được", st.goldEarned], ["Lượt làm mới", st.rolls]] as [string, string | number][]).map(([k, v]) => h("div", null, h("span", null, k), h("b", null, String(v))))),
-      h("ol", { class: "tf-standings" }, s.standings.map((p) => h("li", { class: p.cpu ? "" : "me" }, `${p.icon} ${p.name}`))),
-      h("button", { class: "tf-btn gold big", type: "button", onclick: lobby }, "Về sảnh")));
+    const ord = ["", "1st", "2nd", "3rd"];
+    const nth = (n: number) => `${n}${ord[n] ? "" : ""}`;
+    const boards = new Map(m.players.map((p) => [p.id, M.onBoard(p).sort((a, c) => c.star - a.star || arenaUnit(c.unitId)!.cost - arenaUnit(a.unitId)!.cost)]));
+    view.plan.mine = [];
+    ui.replaceChildren(h("div", { class: "g-end" },
+      h("div", { class: "list" }, s.standings.map((p) => h("div", { class: `r p${p.place} ${p.cpu ? "" : "me"}` },
+        h("span", { class: "pl" }, h("b", null, nth(p.place))),
+        h("span", { class: "av" }, h("span", null, p.icon)),
+        h("span", { class: "nm" }, p.name),
+        h("span", { class: "team" }, Array.from({ length: 10 }, (_, i) => {
+          const u = (boards.get(p.id) ?? [])[i];
+          return u ? h("span", { class: `c c${arenaUnit(u.unitId)!.cost}` }, h("i", { class: `st s${u.star}` }, Array.from({ length: u.star }, () => icon("star"))), h("img", { src: view.portrait(u.unitId), alt: "", title: arenaUnit(u.unitId)!.name })) : h("span", { class: "c e" });
+        }))))),
+      h("div", { class: "side" },
+        h("div", { class: "big" }, `HẠNG ${s.place}`),
+        h("div", { class: "msg" }, s.place === 1 ? "Vô địch!" : s.place <= 4 ? "Lọt top 4" : "Lần sau sẽ tốt hơn"),
+        h("div", { class: "rk" }, rankIcon(change.after.step), " ", rankName(change.after.step), h("span", { class: change.delta >= 0 ? "good" : "bad" }, ` ${change.delta >= 0 ? "+" : ""}${change.delta}`)),
+        change.promoted ? h("div", { class: "good" }, "Thăng hạng!") : change.demoted ? h("div", { class: "bad" }, "Rớt hạng") : null,
+        h("div", { class: "gm" }, icon("gem"), ` +${gemsWon} Ngọc`),
+        h("div", { class: "stats" }, ([["Trụ tới vòng", s.rounds], ["Thắng / thua", `${st.wins} / ${st.losses}`], ["Sát thương lên người chơi", st.dealt], ["Vàng kiếm được", st.goldEarned]] as [string, string | number][]).map(([k, v]) => h("div", null, h("span", null, k), h("b", null, String(v)))))),
+      h("button", { class: "g-x", type: "button", title: "Về sảnh", onclick: lobby }, icon("close")),
+      h("button", { class: "g-play", type: "button", onclick: () => { leaveLobby(); startMatch(); } }, h("span", null, "CHƠI LẠI"))));
   }
 
   // ---------------------------------------------------------- một trận
   function runMatch(m: M.MatchState) {
+    leaveLobby();
     mode = "match";
     view.setArena(arenaOf(save.arena));
     playMusic("battle");
