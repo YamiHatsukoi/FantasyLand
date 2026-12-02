@@ -58,6 +58,16 @@
       barkPal: ['#d8945e', '#b06a3e', '#844a2e', '#5a3022', '#2e1812'],
       trunkH: 8.2, trunkR: 0.2, tiers: 13, crownStart: 0.5, baseR: 1.75, topR: 0.22,
     },
+    // (Tactics Fantasy) các loài đổi màu cho 30 sân đấu: cùng dáng oak / pine, khác bảng màu
+    sakura: { leaf: 'broad', size: 1.8, leafPal: ['#fff0f6', '#ffc4dc', '#f08ab4', '#b85a86', '#5a2440'], barkPal: ['#a98866', '#7c5e44', '#56402f', '#3a2a20', '#1f160f'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    snowpine: { leaf: 'frond', size: 1.5, leafPal: ['#ffffff', '#dce8f0', '#9ab8c8', '#4e6e80', '#1e3040'], barkPal: ['#d8945e', '#b06a3e', '#844a2e', '#5a3022', '#2e1812'], trunkH: 8.2, trunkR: 0.2, tiers: 13, crownStart: 0.5, baseR: 1.75, topR: 0.22 },
+    frost: { leaf: 'broad', size: 1.8, leafPal: ['#f4fcff', '#bfe6f8', '#7ab8e0', '#4078a8', '#1a3456'], barkPal: ['#9a9aa8', '#74747e', '#52525a', '#36363c', '#1c1c20'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    golden: { leaf: 'broad', size: 1.8, leafPal: ['#fff6b0', '#ffd84a', '#d8a020', '#946414', '#4a300a'], barkPal: ['#a98866', '#7c5e44', '#56402f', '#3a2a20', '#1f160f'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    crimson: { leaf: 'broad', size: 1.8, leafPal: ['#ffb0a0', '#f05a48', '#b82a30', '#781826', '#3a0a14'], barkPal: ['#a98866', '#7c5e44', '#56402f', '#3a2a20', '#1f160f'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    dusk: { leaf: 'broad', size: 1.8, leafPal: ['#e8c8ff', '#b488f0', '#7a52c0', '#4a2e84', '#221440'], barkPal: ['#9a9aa8', '#74747e', '#52525a', '#36363c', '#1c1c20'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    jade: { leaf: 'broad', size: 1.8, leafPal: ['#d0fff0', '#6ae0c0', '#2aa88e', '#14705e', '#063830'], barkPal: ['#a98866', '#7c5e44', '#56402f', '#3a2a20', '#1f160f'], trunkH: 2.3, trunkR: 0.24, branches: 4, crownY: 3.7, crownR: 2.1, clumpR: [1.05, 1.45], clumps: 7 },
+    dead: { leaf: 'broad', size: 1.8, leafPal: ['#a8a090', '#7a7264', '#56504a', '#3a3632', '#1c1a18'], barkPal: ['#9a9aa8', '#74747e', '#52525a', '#36363c', '#1c1c20'], trunkH: 2.6, trunkR: 0.22, branches: 5, crownY: 3.6, crownR: 1.6, clumpR: [0.6, 0.9], clumps: 4 },
+    darkpine: { leaf: 'frond', size: 1.5, leafPal: ['#6a8a7a', '#3e6252', '#244236', '#122a20', '#061410'], barkPal: ['#d8945e', '#b06a3e', '#844a2e', '#5a3022', '#2e1812'], trunkH: 8.2, trunkR: 0.2, tiers: 13, crownStart: 0.5, baseR: 1.75, topR: 0.22 },
   };
 
   // ---------------------------------------------------------------

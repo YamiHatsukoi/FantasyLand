@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { Actor } from "./actor";
 import { FxSystem } from "./fx";
 import { buildArena, type ArenaHandles } from "./arena";
+import { arenaOf, type ArenaTheme } from "../engine/arenas";
 import "../hd2d/trees.js";
 import { arenaUnit } from "../engine/units";
 import { COLS, ROWS, HALF } from "../engine/hex";
@@ -38,7 +39,6 @@ export const EL_COL: Record<string, string> = {
   fire: "#ff7a3d", ice: "#8fd8ff", water: "#4aa8ff", earth: "#d0a060", wind: "#9ae8c0", poison: "#9ad84a", lightning: "#ffe14a",
   light: "#fff3a0", dark: "#b070ff", arcane: "#d08aff", physical: "#ffd2a0",
 };
-const elc = (e: Element | string) => EL_COL[e] ?? "#ffffff";
 
 export interface PlanUnit { uid: number; unitId: string; star: Star; items: string[]; x: number; y: number; bench: number }
 interface Shown {
@@ -106,7 +106,7 @@ export class TacticsView {
     // khử răng cưa chỉ khi màn có mật độ điểm ảnh thấp (màn cao đã mịn; khử răng cưa rất tốn trên điện thoại)
     const dpr = window.devicePixelRatio || 1;
     this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5 && !this.mobile, alpha: false, powerPreference: "high-performance" });
-    this.pixelRatio = Math.min(this.mobile ? 1.5 : 2, dpr);
+    this.pixelRatio = Math.min(2, dpr);
     this.renderer.setPixelRatio(this.pixelRatio);
     // bóng giả (blob.ts) thay shadow map: đỡ một lượt vẽ cả cảnh mỗi khung
     this.renderer.shadowMap.enabled = false;
@@ -126,11 +126,24 @@ export class TacticsView {
 
   // ------------------------------------------------------------ thế giới
   private buildWorld() {
+    this.setArena(arenaOf(undefined));
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) this.tiles.push({ x, y, p: hexPos(x, y) });
+  }
+  /** Sân đang dựng. */
+  arenaId = "";
+  /** Dựng lại sân theo chủ đề (cửa hàng sân xem thử, hoặc vào trận với sân đã chọn). */
+  setArena(theme: ArenaTheme) {
+    if (theme.id === this.arenaId) return;
+    this.arenaId = theme.id;
+    if (this.arena) this.arena.dispose();
+    if (this.forest) {
+      this.scene.remove(this.forest.group);
+      this.forest.group.traverse((o: THREE.Object3D) => { const m = o as THREE.Mesh; m.geometry?.dispose(); });
+    }
     this.forest = window.HD2DTrees.create(THREE, { scene: this.scene, uTime: this.uTime });
-    this.arena = buildArena(this.scene, { hex: HEX, cols: COLS, rows: ROWS, half: HALF, benchN: BENCH_N, pos: hexPos, benchPos, forest: this.forest, boardW: BOARD_W, boardHalfD: BOARD_HALF_D, benchZ: BENCH_Z, benchSp: BENCH_SP });
+    this.arena = buildArena(this.scene, { hex: HEX, cols: COLS, rows: ROWS, half: HALF, benchN: BENCH_N, pos: hexPos, benchPos, forest: this.forest, boardW: BOARD_W, boardHalfD: BOARD_HALF_D, benchZ: BENCH_Z, benchSp: BENCH_SP, quality: this.quality }, theme);
     this.flickers = this.arena.flickers;
     this.waves = this.arena.waves;
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) this.tiles.push({ x, y, p: hexPos(x, y) });
   }
 
   // ------------------------------------------------------------ chất lượng (tự hạ khi máy chậm)
@@ -140,7 +153,8 @@ export class TacticsView {
   setQuality(q: number) {
     this.quality = q;
     this.fx.quality = q;
-    const pr = q >= 2 ? this.pixelRatio : q === 1 ? Math.min(this.pixelRatio, 1.25) : Math.min(this.pixelRatio, 0.85);
+    // điện thoại màn 3x: vẽ dưới 1.5x là nhoè thấy rõ → mức thấp nhất vẫn giữ 1.5 (đã bỏ shadow map nên đủ nhẹ)
+    const pr = q >= 1 ? this.pixelRatio : Math.min(this.pixelRatio, 1.5);
     this.renderer.setPixelRatio(pr);
     this.fx.setPixelRatio(pr);
     this.renderer.setSize(this.w, this.h, false);
@@ -158,6 +172,8 @@ export class TacticsView {
   // ------------------------------------------------------------ kích thước, camera
   /** Khoảng che bởi giao diện (px): camera đóng khung sân trong phần còn trống. */
   insets = { top: 0, bottom: 0 };
+  /** Xem thử sân (cửa hàng sân): máy quay lùi xa, nhìn thấp hơn để thấy cả cảnh quanh sân. */
+  preview = false;
   resize(w: number, h: number) {
     this.w = Math.max(1, w); this.h = Math.max(1, h);
     this.renderer.setSize(this.w, this.h, false);
@@ -171,8 +187,9 @@ export class TacticsView {
     const needW = BOARD_W + HEX * 0.5, needH = BENCH_Z * 2 + BENCH_SP;
     const dW = needW / 2 / (Math.tan(vfov / 2) * (this.w / this.h));
     const dH = needH / 2 / (Math.tan(vfov / 2) * k);
-    const dist = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
-    const pitch = 0.84; // ~48° nhìn xuống
+    const dist0 = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
+    const pitch = this.preview ? 0.72 : 0.84; // ~48° nhìn xuống (xem thử sân: ~36°)
+    const dist = dist0 * (this.preview ? 1.4 : 1);
     this.camLook.set(0, 0, HEX * 1.25);
     this.camBase.set(0, Math.sin(pitch) * dist, this.camLook.z + Math.cos(pitch) * dist);
     this.camera.position.copy(this.camBase);
@@ -470,7 +487,7 @@ export class TacticsView {
         s.actor.cast();
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
-        this.castLabel(s, `${e.spell.icon} ${e.spell.name}`, elc(e.spell.el));
+        // không hiện tên chiêu: FX + động tác đã đủ (như TFT)
         break;
       }
       case "vfx": this.vfx(e.kind, e.at, e.el, e.radius, e.from); break;
@@ -525,16 +542,6 @@ export class TacticsView {
     }
   }
 
-  private castLabel(s: Shown, text: string, col: string) {
-    const el = document.createElement("div");
-    el.className = "tf-cast";
-    el.style.setProperty("--c", col);
-    el.textContent = text;
-    this.hudLayer.append(el);
-    const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.9, s.pz));
-    el.style.transform = `translate(${c.x}px, ${c.y}px)`;
-    setTimeout(() => el.remove(), 1100);
-  }
   /** Số bay lên (sát thương, hồi máu…). */
   private text(at: THREE.Vector3, t: string, kind: string, big: boolean) {
     const el = document.createElement("div");
@@ -561,6 +568,7 @@ export class TacticsView {
     this.fx.update(dt);
     this.uTime.value = this.time;
     this.forest?.update(this.camera, this.camLook);
+    this.arena.tick(this.time, dt, this.h * this.renderer.getPixelRatio());
     for (const o of this.flickers) o.scale.setScalar(0.85 + Math.sin(this.time * 13 + o.position.x) * 0.08 + Math.random() * 0.06);
     for (const o of this.waves) o.rotation.y = Math.sin(this.time * 2.4 + o.position.x) * 0.25;
     this.autoQuality(dt);
