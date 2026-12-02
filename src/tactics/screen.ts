@@ -325,7 +325,10 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
 
     const setInsets = () => {
       const sh = shop.getBoundingClientRect().height || 0;
-      view.insets = { top: 40, bottom: Math.max(40, sh - 14) };
+      const head = (shop.querySelector(".tf-shop-head") as HTMLElement | null)?.getBoundingClientRect().height ?? 34;
+      // màn thấp (điện thoại ngang): cửa hàng phủ lên hàng chờ như TFT mobile, sân vẫn to
+      const short = stage.clientHeight < 520;
+      view.insets = { top: short ? 30 : 40, bottom: short ? head + 6 : Math.max(40, sh - 14) };
       fit();
     };
 
@@ -337,7 +340,19 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         h("button", { class: "tf-btn danger", type: "button", onclick: async () => { close(); if (await confirmBox("Rời trận", "Rời trận sẽ tính là hạng 8.", "Rời trận")) { stop(); finishMatch(m, 8); } } }, "Rời trận")));
     }
     const stop = () => { battle = null; view.setBattle(null); };
-    if (import.meta.env.DEV) Object.assign((window as unknown as Record<string, Record<string, unknown>>).__tf, { m, refresh: () => refresh(), startFight: () => startFight(), pickAt: (x: number, y: number) => pickCarousel(x, y) });
+    if (import.meta.env.DEV) Object.assign((window as unknown as Record<string, Record<string, unknown>>).__tf, { m, refresh: () => refresh(), startFight: () => startFight(), pickAt: (x: number, y: number) => pickCarousel(x, y),
+      /** (thử) tua nhanh tới vòng có nhãn `label` hoặc tới lúc chọn Lõi. */
+      ff: (label?: string) => {
+        for (let g = 0; g < 80 && m.phase !== "end"; g++) {
+          if (!label && m.phase === "augment") break;
+          if (label && M.roundLabel(m) === label && (m.phase === "plan" || m.phase === "augment" || m.phase === "carousel")) break;
+          if (m.phase === "carousel") M.pickCarousel(m, m.carousel!.findIndex((c) => c.takenBy === null));
+          else if (m.phase === "plan" || m.phase === "augment") { M.cpuPlan(m, me()); M.ready(m); }
+          else if (m.phase === "combat") M.resolveCombat(m);
+          else M.nextRound(m);
+        }
+        snapStars(); afterChange();
+      } });
 
     // ----- vẽ lại giao diện
     function refresh() {

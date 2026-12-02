@@ -1,4 +1,4 @@
-// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi duy nhất: thêm api.dispose() cho Tactics Fantasy.
+// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi: thêm api.dispose() và tham số update({ lean }) (ngả nhân vật về phía camera) cho Tactics Fantasy.
 // =====================================================================
 //  charrig.js — bộ xương 3D + mảnh sprite billboard (kiểu EthrA)
 //
@@ -48,12 +48,12 @@
     return t;
   }
   function paletteMaterial(THREE, palTex) {
-    const uPal = { value: palTex }, uFlash = { value: new THREE.Vector4(1, 1, 1, 0) }, uFade = { value: 1 };
+    const uPal = { value: palTex }, uFlash = { value: new THREE.Vector4(1, 1, 1, 0) }, uFade = { value: 1 }, uTex = { value: new THREE.Vector2(256, 256) };
     const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => {
       sh.uniforms.tPal = uPal;
-      sh.uniforms.uFlash = uFlash; sh.uniforms.uFade = uFade;
-      sh.fragmentShader = 'uniform sampler2D tPal; uniform vec4 uFlash; uniform float uFade;\n' + sh.fragmentShader
+      sh.uniforms.uFlash = uFlash; sh.uniforms.uFade = uFade; sh.uniforms.uTex = uTex;
+      sh.fragmentShader = 'uniform sampler2D tPal; uniform vec4 uFlash; uniform float uFade; uniform vec2 uTex; vec3 rimAlb; float rimTi;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `
           vec4 ix = texture2D(map, vMapUv);
           if (ix.a < 0.5) discard;
@@ -66,16 +66,38 @@
             if ((bm[bk] + 0.5) / 16.0 > uFade) discard;
           }
           float gi = floor(ix.r * 255.0 + 0.5), ti = floor(ix.g * 255.0 + 0.5);
-          diffuseColor.rgb *= texture2D(tPal, vec2((ti + 0.5) / 5.0, (gi + 0.5) / 16.0)).rgb;`)
+          diffuseColor.rgb *= texture2D(tPal, vec2((ti + 0.5) / 5.0, (gi + 0.5) / 16.0)).rgb;
+          rimAlb = diffuseColor.rgb; rimTi = ti;`)
         // chiếu sáng sprite như mặt hướng về camera, hơi ngửa lên trời
         .replace('#include <normal_fragment_begin>',
           'float faceDirection = gl_FrontFacing ? 1.0 : -1.0; vec3 normal = normalize(vec3(0.0, 0.0, 0.55) + (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * 0.85); vec3 nonPerturbedNormal = normal;')
         // chớp màu (trắng khi trúng đòn, đỏ khi bị thương) — trộn sau cùng để ra đúng màu
-        .replace('#include <fog_fragment>', '#include <fog_fragment>\n gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlash.rgb, uFlash.a);');
+        // (Tactics Fantasy, chép từ CharSprite.shader của bản Unity 2026-11-08) VIỀN NẮNG: điểm ảnh sát mép phía mặt trời
+        // (theo hướng nắng chiếu lên màn hình) sáng ấm lên → nhân vật có khối, tách khỏi nền; viền sel-out giữ nguyên; mạnh hơn khi ngược nắng
+        .replace('#include <fog_fragment>', `
+          #if NUM_DIR_LIGHTS > 0
+          if (uFlash.a < 0.5 && rimTi < 3.5) {
+            vec3 Ld = directionalLights[0].direction;
+            vec2 sv = Ld.xy;
+            if (dot(sv, sv) > 1e-4) {
+              sv = normalize(sv);
+              vec2 duv = dFdx(vMapUv) * sv.x + dFdy(vMapUv) * sv.y;
+              duv /= max(length(duv * uTex), 1e-5);
+              vec4 n1 = texture2D(map, vMapUv + duv), n2 = texture2D(map, vMapUv + duv * 2.0);
+              float t1 = floor(n1.g * 255.0 + 0.5);
+              float edge = n1.a < 0.5 ? 1.0 : (t1 > 3.5 && n2.a < 0.5) ? 1.0 : 0.0;
+              float back = clamp(-Ld.z * 0.5 + 0.5, 0.0, 1.0);
+              gl_FragColor.rgb += (rimAlb * 0.55 + 0.06) * directionalLights[0].color * 0.32 * edge * (0.35 + 0.65 * back);
+            }
+          }
+          #endif
+          #include <fog_fragment>
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlash.rgb, uFlash.a);`);
       sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.0, 1.0);');
     };
     mat.userData.flash = uFlash.value;
     mat.userData.fade = uFade;
+    mat.userData.tex = uTex;
     return mat;
   }
   // quad của một mảnh: gốc toạ độ = điểm pivot trong ô
@@ -152,6 +174,7 @@
       B = atlas.dims;
       idxTex = C.idx;
       mat.map = idxTex; mat.needsUpdate = true;
+      mat.userData.tex.value.set(atlas.atlasW, atlas.atlasH);
       depthMat.map = idxTex; depthMat.needsUpdate = true;
       buildBones(B);
       parts = atlas.parts.map(p => {
@@ -476,6 +499,7 @@
     function sheathe(on) { if (sheathOn === !!on) return; sheathOn = !!on; applySheath(); }
 
     // ---------- đặt mảnh mỗi khung ----------
+    const _qLean = new THREE.Quaternion();
     const _R = new THREE.Vector3(), _C = new THREE.Vector3(), _rp = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3(),
       _d = new THREE.Vector3(), _ps = new THREE.Vector3(), _cam = new THREE.Vector3(), _v = new THREE.Vector3(), _f = new THREE.Vector3(), _sk = new THREE.Vector3();
     const cP = Math.cos(G.PITCH), sP = Math.sin(G.PITCH), _qw = new THREE.Quaternion();
@@ -571,6 +595,12 @@
         }
         p.mesh.rotation.set(0, camYaw, p.endObj || p.name === 'skirt' ? p.rq * STEP : spinAng);
         p.mesh.scale.set(1, p.name === 'hairBack' ? p.hairK ?? 1 : sy2, 1);
+        // (Tactics Fantasy) ngả cả nhân vật về phía camera quanh gót chân: nhìn từ trên cao không bị bẹt
+        if (s.lean) {
+          _qLean.setFromAxisAngle(_R, -s.lean);
+          p.mesh.position.sub(_rp).applyQuaternion(_qLean).add(_rp);
+          p.mesh.quaternion.premultiply(_qLean);
+        }
       }
     }
     function weaponLine(base, tip, side = 'R') {
@@ -612,6 +642,7 @@
       if (colors) { const key = JSON.stringify(colors); pt = palCache[key] ||= paletteTexture(THREE, G.palette(colors)); }
       const mat = paletteMaterial(THREE, pt);
       mat.map = idxTex;
+      mat.userData.tex.value.set(atlas.atlasW, atlas.atlasH);
       const mesh = new THREE.Mesh(partGeometry(THREE, part, PPU), mat);
       mesh.castShadow = true;
       mesh.customDepthMaterial = depthMat;

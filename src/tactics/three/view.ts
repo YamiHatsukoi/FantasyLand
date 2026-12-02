@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import { Actor } from "./actor";
+import "../hd2d/trees.js";
 import { arenaUnit } from "../engine/units";
 import { COLS, ROWS, HALF } from "../engine/hex";
 import { DT, MOVE_TIME, type ArenaBattle, type CombatEvent, type Fighter } from "../engine/combat";
@@ -100,6 +101,8 @@ export class TacticsView {
   readonly cv: HTMLCanvasElement;
   readonly hudLayer: HTMLElement;
   private props: any;
+  private forest: any = null;
+  private uTime = { value: 0 };
   private glow = glowTex();
   private tiles: THREE.Mesh[] = [];
   private benchTiles: THREE.Mesh[] = [];
@@ -212,30 +215,23 @@ export class TacticsView {
       const e = m.clone(); e.position.copy(benchPos(i, true)); e.position.y = 0.04; e.userData = {};
       root.add(e);
     }
-    // cây, đá, cờ, đuốc quanh đảo
+    // cây HD-2D (thân 3D vỏ pixel + tán thẻ lá pixel, có gió) và đá quanh đảo
     seed = 11;
-    const trunkM = new THREE.MeshStandardMaterial({ color: "#6a4a30", roughness: 1, flatShading: true });
-    const leafMs = ["#4f9a46", "#3f8a3e", "#5aaa50", "#6ab04a"].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
+    this.forest = window.HD2DTrees.create(THREE, { scene: root, uTime: this.uTime });
     const rockM = new THREE.MeshStandardMaterial({ color: "#8e8a80", roughness: 1, flatShading: true });
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 30) * Math.PI * 2 + rnd() * 0.15, r = 11.2 + rnd() * 3.8;
+    const kinds = ["oak", "oak", "autumn", "pine"];
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + rnd() * 0.15, r = 11.4 + rnd() * 3.6;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (z > 5 && Math.abs(x) < 9) continue; // chừa tầm nhìn phía camera
-      if (rnd() < 0.65) {
-        const t = new THREE.Group();
-        const h = 1.2 + rnd() * 1.4;
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, h, 6), trunkM); trunk.position.y = h / 2;
-        t.add(trunk);
-        for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9 - k * 0.2 + rnd() * 0.3, 0), leafMs[Math.floor(rnd() * leafMs.length)]); c.position.set((rnd() - 0.5) * 0.5, h + k * 0.55, (rnd() - 0.5) * 0.5); c.castShadow = true; t.add(c); }
-        trunk.castShadow = true;
-        t.position.set(x, 0, z);
-        s.add(t);
-      } else {
+      if (z > 4.5 && Math.abs(x) < 10) continue; // chừa tầm nhìn phía camera
+      if (rnd() < 0.72) this.forest.add({ type: kinds[Math.floor(rnd() * kinds.length)], x: x * K, y: 0, z: z * K, seed: i * 31 + 7, scale: 1.25 + rnd() * 0.5 });
+      else {
         const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.4 + rnd() * 0.7, 0), rockM);
         rk.position.set(x, 0.1, z); rk.rotation.set(rnd(), rnd(), rnd()); rk.castShadow = true; rk.receiveShadow = true;
         s.add(rk);
       }
     }
+    this.forest.build();
     // cột cờ + đuốc ở bốn góc bệ
     const poleM = new THREE.MeshStandardMaterial({ color: "#5a4030", roughness: 1 });
     const corners: [number, number, string][] = [[-8.6, -6.2, "#c83a3a"], [8.6, -6.2, "#c83a3a"], [-8.6, 6.2, "#3a6ac8"], [8.6, 6.2, "#3a6ac8"]];
@@ -278,7 +274,7 @@ export class TacticsView {
     const needW = (COLS + 0.6) * HEX, needH = ROWS * ROW_H + HEX * 3.6;
     const dW = needW / 2 / (Math.tan(vfov / 2) * (this.w / this.h));
     const dH = needH / 2 / (Math.tan(vfov / 2) * k);
-    const dist = Math.max(dW * 0.86, dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
+    const dist = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
     const pitch = 0.84; // ~48° nhìn xuống
     this.camLook.set(0, 0, HEX * 1.25);
     this.camBase.set(0, Math.sin(pitch) * dist, this.camLook.z + Math.cos(pitch) * dist);
@@ -737,6 +733,8 @@ export class TacticsView {
       if (Math.random() < 0.6) this.burst(p, s.trailCol, 1, 0.1, 0.25);
       if (k >= 1) { this.scene.remove(s.mesh); this.burst(to, s.trailCol, 6, 0.8, 0.5); this.shots.splice(i, 1); }
     }
+    this.uTime.value = this.time;
+    this.forest?.update(this.camera, this.camLook);
     // gió phất cờ, đuốc lập loè
     this.scene.traverse((o) => {
       if (o.userData.flicker) o.scale.setScalar(0.85 + Math.sin(this.time * 13 + o.position.x) * 0.08 + Math.random() * 0.06);
@@ -826,7 +824,7 @@ export class TacticsView {
     if (u !== this.hexPx) { this.hexPx = u; this.hudLayer.style.setProperty("--u", `${u}px`); }
     for (const s of this.shown.values()) {
       if (s.hud.style.display === "none") continue;
-      const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.28 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
+      const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.62 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
       s.hud.style.transform = `translate(${Math.round(c.x)}px, ${Math.round(c.y)}px)`;
     }
   }

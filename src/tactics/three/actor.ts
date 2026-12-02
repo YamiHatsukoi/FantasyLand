@@ -15,7 +15,7 @@ import type { Look, Weapon } from "../look";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 declare global {
-  interface Window { HD2DCharGen: Any; HD2DRig: Any; HD2DAnims: Any; HD2DCombat: Any }
+  interface Window { HD2DCharGen: Any; HD2DRig: Any; HD2DAnims: Any; HD2DCombat: Any; HD2DTrees: Any }
 }
 const G = () => window.HD2DCharGen;
 
@@ -58,6 +58,8 @@ const BEAST: Record<BeastKind, { run: string[]; idle: string; atk: string[]; ste
 
 /** Nhân vật to hơn người thật một chút cho vừa ô lục giác. */
 export const UNIT_SCALE = 1.62;
+/** Ngả nhân vật về phía camera (rad): camera TFT nhìn chếch từ trên cao, đứng thẳng thì sprite trông bẹt. */
+export const LEAN = 0.4;
 
 export interface RigOpts { opts: Record<string, unknown>; colors: Record<string, string[]>; stance: string | null; cls: string; scale: number; shield: boolean }
 
@@ -167,7 +169,7 @@ export class Actor {
       const fly = B.fly ? 0.45 + Math.sin(this.t * 3) * 0.08 : 0;
       const sink = this.dead ? Math.min(1, this.deadT) : 0;
       this.quad.mesh.position.set(s.x, s.y + fly - sink * 0.3, s.z);
-      this.quad.mesh.rotation.set(this.dead ? -sink * 1.2 : 0, s.camYaw, 0);
+      this.quad.mesh.rotation.set(this.dead ? -sink * 1.2 : -LEAN, s.camYaw, 0);
       this.quad.mesh.scale.setScalar(this.scale * (this.dead ? 1 - sink * 0.3 : 1));
       if (this.dead) { this.deadT += dt; this.setFade(Math.max(0, 1 - (this.deadT - 0.4) * 1.6)); }
       return;
@@ -176,7 +178,7 @@ export class Actor {
     const aim = r.cls === "bow" && this.aimT > 0 ? { dir: new THREE.Vector3(Math.sin(s.yaw), -0.05, Math.cos(s.yaw)), draw: Math.min(1, (0.5 - this.aimT) / 0.35) } : null;
     this.rig.update(dt, {
       position: pos, yaw: s.yaw, camYaw: s.camYaw, moving: s.moving && !this.dead && !this.stunned, run: s.moving, speed: s.moving ? 3.4 : 0,
-      armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
+      lean: this.dead ? 0 : LEAN, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
     });
     this.rig.root.scale.setScalar(this.scale);
     if (this.dead) { this.deadT += dt; if (this.deadT > 1.1) this.setFade(Math.max(0, 1 - (this.deadT - 1.1) * 1.4)); }
