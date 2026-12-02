@@ -583,7 +583,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         // mất máu: hàng rung + loé đỏ + số "−X" bay lên (như TFT sau mỗi trận thua)
         const was = prevHp.get(p.id), lost = was !== undefined ? was - p.hp : 0;
         prevHp.set(p.id, p.hp);
-        return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""}` },
+        return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""}`, title: p.cpu ? `${p.name} · độ khó ${p.diff ?? "?"} / 100` : p.name },
           h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
           h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)),
           lost > 0 ? h("span", { class: "dmgf" }, `−${lost}`) : null);

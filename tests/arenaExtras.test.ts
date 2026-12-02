@@ -106,18 +106,22 @@ describe("arena extras", () => {
     expect(M.roundIncome(m, p)).toMatchObject({ base: 5, interest: 3, streak: 3, total: 11 });
   });
 
-  it("CPUs: weak, decent and strong ones; more strong ones higher up", () => {
-    const count = (step: number, g: string) => M.cpuGrades(step).filter((x) => x === g).length;
-    expect(M.cpuGrades(0).length).toBe(7);
-    expect(count(0, "strong")).toBe(2);
-    expect(count(0, "weak")).toBe(3);
-    expect(count(119, "strong")).toBe(5);
-    expect(count(119, "weak")).toBe(0);
-    expect(M.cpuSkillOf("weak", 0, 1)).toBeLessThan(M.cpuSkillOf("strong", 0, 0));
-    const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 0, seed: 45 });
-    const cpus = m.players.filter((x) => x.cpu);
-    expect(cpus.filter((x) => x.grade === "strong").length).toBe(2);
-    expect(new Set(cpus.filter((x) => x.grade !== "weak").map((x) => x.style)).size).toBeGreaterThanOrEqual(2);
+  it("CPUs: độ khó 0–100 tăng theo bậc xếp hạng, giới hạn tướng 3 sao theo điểm", () => {
+    let r = 7;
+    const rng = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
+    const avg = (step: number) => { let t = 0; for (let i = 0; i < 40; i++) t += M.cpuDiffs(step, rng).reduce((a, b) => a + b, 0) / 7; return t / 40; };
+    expect(M.cpuDiffs(0, rng).length).toBe(7);
+    expect(avg(0)).toBeLessThan(25);
+    expect(avg(60)).toBeGreaterThan(35);
+    expect(avg(119)).toBeGreaterThan(80);
+    for (const d of M.cpuDiffs(119, rng)) expect(d).toBeLessThanOrEqual(100);
+    const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 60, seed: 45 });
+    const p = m.players.find((x) => x.cpu)!;
+    const cap = (d: number) => { p.diff = d; return M.star3Cap(p); };
+    expect([0, 24, 25, 49, 50, 69, 70, 84, 85, 94, 95, 100].map(cap)).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    p.diff = 10; expect(M.knowsTraits(p)).toBe(false);
+    p.diff = 30; expect(M.knowsTraits(p)).toBe(true);
+    expect(M.star3Cap(M.human(m))).toBe(5);
   });
 
   it("high ranks: CPUs get copiers and three-star 4- and 5-gold carries", () => {
@@ -147,7 +151,7 @@ describe("arena extras", () => {
   it("styles play their plan: fast players level to 8 early, rerollers stay low and three-star", () => {
     let fastLv8 = 0, fastN = 0, rerollStar3 = 0, rerollN = 0, strongPlace = 0, weakPlace = 0, strongN = 0, weakN = 0;
     for (let seed = 1; seed <= 6; seed++) {
-      const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 0, seed: seed * 101 });
+      const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 70, seed: seed * 101 });
       const seen = new Map<number, { lv41: number; star3: boolean }>();
       for (let g = 0; m.phase !== "end" && g < 300; g++) {
         if (m.phase === "carousel") M.pickCarousel(m, m.carousel!.findIndex((c) => c.takenBy === null));
@@ -167,8 +171,10 @@ describe("arena extras", () => {
         const s = seen.get(p.id)!;
         if (p.style === "fast" && p.grade !== "weak" && s.lv41) { fastN++; if (s.lv41 >= 8) fastLv8++; }
         if (p.style === "reroll" && p.grade !== "weak") { rerollN++; if (s.star3) rerollStar3++; }
-        if (p.grade === "strong") { strongN++; strongPlace += p.place; }
-        if (p.grade === "weak") { weakN++; weakPlace += p.place; }
+        // so máy điểm cao nhất với máy điểm thấp nhất của từng trận
+        const cpus = m.players.filter((x) => x.cpu).sort((x, y) => (y.diff ?? 0) - (x.diff ?? 0));
+        if (p === cpus[0] || p === cpus[1]) { strongN++; strongPlace += p.place; }
+        if (p === cpus[5] || p === cpus[6]) { weakN++; weakPlace += p.place; }
       }
     }
     expect(fastLv8 / Math.max(1, fastN)).toBeGreaterThan(0.5);

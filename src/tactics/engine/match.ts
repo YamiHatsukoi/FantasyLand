@@ -101,6 +101,8 @@ export interface Player {
   style?: CpuStyle;
   grade?: CpuGrade;
   skill?: number; // 0..1
+  /** Độ khó 0–100 (xem cpuDiffs): quyết định biết kích tộc hệ chưa, và tướng giá bao nhiêu được lên 3 sao. */
+  diff?: number;
   focusCost?: number;
   /** The units a reroll CPU is trying to three-star. */
   focus?: string[];
@@ -218,15 +220,20 @@ export function newMatch(o: NewMatchOpts): MatchState {
   m.players[0].items.push("magnet", "magnet", "magnet"); // 3 magnetic removers to start
   const names = shuffle(m, [...CPU_NAMES]);
   // a mix of weak, decent and strong CPUs; more strong ones (and no weak ones) as the rank rises
-  const grades = cpuGrades(o.rankStep);
+  // độ khó 0–100 của từng máy, ngẫu nhiên quanh mức trung bình của bậc xếp hạng
+  const diffs = cpuDiffs(o.rankStep, () => rnd(m));
+  const grades = diffs.map(gradeOfDiff);
   // every style shows up among the better players
   const styles = [...shuffle(m, ["fast", "reroll", "econ"] as CpuStyle[]), ...shuffle(m, ["fast", "reroll", "econ", "econ"] as CpuStyle[])];
   for (let i = 1; i < PLAYERS; i++) {
     const p = newPlayer(m, i, names[i - 1], pick(m, CPU_ICONS), true, o.deck);
     p.grade = grades[i - 1];
     p.style = p.grade === "weak" ? pick(m, ["econ", "econ", "fast"] as const) : styles[i - 1];
-    p.skill = cpuSkillOf(p.grade, o.rankStep, rnd(m));
-    p.focusCost = pick(m, [1, 2, 2, 3, 3]);
+    p.diff = diffs[i - 1];
+    p.skill = skillOfDiff(p.diff, rnd(m));
+    // chưa được phép có tướng 3 sao nào thì không đi lối cày 3 sao; cày thì cày tướng giá trong giới hạn
+    if (p.style === "reroll") { const cap = star3Cap(p); if (cap < 1) p.style = "econ"; }
+    p.focusCost = Math.max(1, Math.min(star3Cap(p) || 1, pick(m, [1, 2, 2, 3, 3])));
     p.extraBench = cpuExtraBench(p.grade, o.rankStep);
     if (p.grade === "strong") p.items.push(randomComponent(m));
     m.players.push(p);
@@ -237,6 +244,35 @@ export function newMatch(o: NewMatchOpts): MatchState {
   m.augTier = 1;
   startRound(m);
   return m;
+}
+
+/**
+ * Độ khó của 7 máy (thang 0–100) ở một bậc xếp hạng: trung bình tăng dần từ ~8 (thấp nhất) tới ~93
+ * (cao nhất), mỗi máy lệch ngẫu nhiên quanh đó (phân bố hình chuông, độ lệch ~15) nên trận nào
+ * cũng có máy giỏi máy dở. Sắp xếp giảm dần.
+ */
+export function cpuDiffs(step: number, r: () => number): number[] {
+  const mean = 8 + 85 * Math.pow(Math.min(1, step / 119), 0.9);
+  return Array.from({ length: PLAYERS - 1 }, () => Math.round(Math.max(0, Math.min(100, mean + (r() + r() + r() - 1.5) * 30))))
+    .sort((a, b) => b - a);
+}
+export const gradeOfDiff = (d: number): CpuGrade => (d >= 70 ? "strong" : d >= 30 ? "normal" : "weak");
+/** Mức chơi 0..1 theo độ khó (mua đúng tướng, xoay cửa hàng, đặt tướng). */
+export const skillOfDiff = (d: number, r: number) => Math.max(0.1, Math.min(1, 0.12 + (d / 100) * 0.85 + (r - 0.5) * 0.08));
+/**
+ * Tướng giá cao nhất mà máy được phép lên 3 sao: 0 điểm → không con nào (cả đội tối đa 2 sao);
+ * 25 → tướng 1 vàng; 50 → 2 vàng; 70 → 3 vàng; 85 → 4 vàng; 95 → 5 vàng.
+ */
+export function star3Cap(p: Player): number {
+  if (!p.cpu) return 5;
+  const d = p.diff ?? 50;
+  return d >= 95 ? 5 : d >= 85 ? 4 : d >= 70 ? 3 : d >= 50 ? 2 : d >= 25 ? 1 : 0;
+}
+/** Máy đã biết kích tộc hệ chưa (từ 25 điểm). */
+export const knowsTraits = (p: Player) => !p.cpu || (p.diff ?? 50) >= 25;
+/** Có thêm một bản của tướng này thì lên 3 sao vượt giới hạn của máy không. */
+export function overCap(p: Player, unitId: string): boolean {
+  return p.cpu && starAfterBuying(p, unitId, 1) >= 3 && arenaUnit(unitId)!.cost > star3Cap(p);
 }
 
 /** The seven CPUs' grades at a rank step: 2 strong and 3 weak at the bottom, 5 strong and none weak at the top. */
@@ -1117,6 +1153,7 @@ function cpuCarouselChoice(m: MatchState, p: Player): number {
   const traits = teamTraitSet(p);
   const val = (c: CarouselSlot) => {
     const u = arenaUnit(c.unitId)!;
+    if (overCap(p, c.unitId)) return -99 + rnd(m);
     return (owned.has(c.unitId) ? 3 : 0) + (p.focus?.includes(c.unitId) ? 4 : 0) + (p.style === "fast" ? u.cost * 0.5 : 0) + u.traits.filter((t) => traits.has(t)).length + (ITEMS[c.item]?.component ? 0 : 2) + u.cost * 0.3 + rnd(m) * (2 - (p.skill ?? 0.5));
   };
   return open.sort((a, b) => val(b.c) - val(a.c))[0].i;
@@ -1159,7 +1196,7 @@ function rolldownRound(m: MatchState, p: Player): boolean {
 
 /** A reroll CPU's targets: the units of its price it has the most copies of (topped up from its deck). */
 function updateFocus(m: MatchState, p: Player) {
-  if (p.style === "fast" || (p.style === "econ" && carryRank(m.rankStep))) { carryFocus(m, p); return; }
+  if (p.style === "fast" || (p.style === "econ" && star3Cap(p) >= 4)) { carryFocus(m, p); return; }
   if (p.style !== "reroll") return;
   const c = p.focusCost ?? 1;
   const weight: Record<string, number> = {};
@@ -1177,7 +1214,6 @@ function updateFocus(m: MatchState, p: Player) {
 
 /** At high ranks a CPU at level 8+ can three-star a 4-gold unit (or, at 9, a 5-gold one). */
 export const carryRank = (step: number) => tierOf(step) >= 10;
-const fiveRank = (step: number) => tierOf(step) >= 20;
 
 /**
  * A fast player's carries once it reaches 8: the dear units it has the most copies of (4-gold,
@@ -1185,8 +1221,8 @@ const fiveRank = (step: number) => tierOf(step) >= 20;
  * them until one is three stars.
  */
 function carryFocus(m: MatchState, p: Player) {
-  if (p.level < 8 || m.stage < 4 || p.grade === "weak") { p.focus = []; return; }
-  const c = p.level >= 9 && fiveRank(m.rankStep) ? 5 : 4;
+  if (p.level < 8 || m.stage < 4 || p.grade === "weak" || star3Cap(p) < 4) { p.focus = []; return; }
+  const c = p.level >= 9 && star3Cap(p) >= 5 ? 5 : 4;
   const weight: Record<string, number> = {};
   for (const o of p.units) { const u = arenaUnit(o.unitId)!; if (u.cost >= 4) weight[o.unitId] = (weight[o.unitId] ?? 0) + 3 ** (o.star - 1) + (u.cost === c ? 0.5 : 0); }
   p.focusCost = c;
@@ -1215,7 +1251,7 @@ export function cpuPlan(m: MatchState, p: Player) {
   // slow roll: keep about 40 for interest and roll the rest every round (more when health runs low)
   if (slowRoll && !rolldown && !desperate) reserve = p.hp >= 50 ? 40 : 20;
   // high ranks: a fast player at 8–9 keeps rolling for its 4- or 5-gold carry until it is three stars
-  const carryRoll = !weak && (p.style === "fast" || p.style === "econ") && carryRank(m.rankStep) && !!p.focus?.length && !p.rerollDone && p.level >= 8;
+  const carryRoll = !weak && (p.style === "fast" || p.style === "econ") && star3Cap(p) >= 4 && !!p.focus?.length && !p.rerollDone && p.level >= 8;
   if (carryRoll && !rolldown && !desperate) reserve = Math.min(reserve, p.hp >= 50 ? 30 : 10);
   // level up
   const want = targetLevel(m, p);
@@ -1230,6 +1266,7 @@ export function cpuPlan(m: MatchState, p: Player) {
       const u = arenaUnit(id)!;
       if (p.gold < u.cost) continue;
       if (weak && rnd(m) < 0.35) continue; // weak players miss things
+      if (overCap(p, id)) continue; // chưa tới trình lên 3 sao tướng giá này
       const key = keyUnit(p, u);
       const room = onBoard(p).length + onBench(p).length < boardSize(p);
       if (!wantUnit(p, u, skill)) continue;
@@ -1267,9 +1304,11 @@ function wantUnit(p: Player, u: ArenaUnit, skill: number): boolean {
   if (keyUnit(p, u)) return true;
   // a fast player at a high level does not bother with cheap units it does not own
   if (p.style === "fast" && p.level >= 8 && u.cost <= 2) return p.units.length < boardSize(p);
+  const room = p.units.length < boardSize(p) + 3;
+  // dưới 25 điểm: không biết tộc hệ, mua theo giá / cảm tính
+  if (!knowsTraits(p)) return (room && u.cost >= 2) || p.units.length < boardSize(p);
   const traits = teamTraitSet(p);
   const fit = u.traits.filter((t) => traits.has(t)).length;
-  const room = p.units.length < boardSize(p) + 3;
   return fit >= (skill > 0.6 ? 2 : 1) || (room && u.cost >= 2) || p.units.length < boardSize(p);
 }
 
@@ -1304,7 +1343,7 @@ function cpuItems(m: MatchState, p: Player) {
     if (ITEMS[it].fx === "dup") {
       // copy the unit closest to its next star (dearest first)
       const focus = (o: Owned) => (p.focus?.[0] === o.unitId && o.star < 3 ? 2 : p.focus?.includes(o.unitId) && o.star < 3 ? 1 : 0) + (it === "dup5" && arenaUnit(o.unitId)!.cost >= 4 ? 0.5 : 0);
-      const goal = [...p.units].filter((o) => o.star < 4 && !canEquip(p, o, it))
+      const goal = [...p.units].filter((o) => o.star < 4 && !canEquip(p, o, it) && !overCap(p, o.unitId))
         .sort((a, b) => focus(b) - focus(a) || p.units.filter((x) => x.unitId === b.unitId && x.star === b.star).length - p.units.filter((x) => x.unitId === a.unitId && x.star === a.star).length || unitPower(b) - unitPower(a))[0];
       // a fast player keeps deluxe copiers for its 4- / 5-gold carry
       if (it === "dup5" && (p.style === "fast" || (p.style === "econ" && carryRank(m.rankStep))) && !p.focus?.length && m.stage < 5) continue;
@@ -1334,7 +1373,8 @@ function cpuPlace(m: MatchState, p: Player) {
   while (chosen.length < Math.min(COLS * HALF, base + chosen.filter(hasCrown).length) && left.length) {
     const counts: Record<string, number> = {};
     for (const c of chosen) for (const t of arenaUnit(c.unitId)!.traits) counts[t] = (counts[t] ?? 0) + 1;
-    const score = (o: Owned) => unitPower(o) + arenaUnit(o.unitId)!.traits.reduce((s, t) => s + (unique(o) && counts[t] ? (traitTier(t, counts[t] + 1) > traitTier(t, counts[t]) ? 3 : 1) : 0), 0) * (p.skill ?? 0.5);
+    const tw = knowsTraits(p) ? (p.skill ?? 0.5) : 0;
+    const score = (o: Owned) => unitPower(o) + arenaUnit(o.unitId)!.traits.reduce((s, t) => s + (unique(o) && counts[t] ? (traitTier(t, counts[t] + 1) > traitTier(t, counts[t]) ? 3 : 1) : 0), 0) * tw;
     left.sort((a, b) => score(b) - score(a));
     chosen.push(left.shift()!);
   }
