@@ -482,6 +482,12 @@ export class Stage {
       const face = (o: Actor) => { if (Math.abs(o.x - a.x) > 2) a.facing = o.x > a.x ? "right" : "left"; };
       switch (act.kind) {
         case "fight": {
+          // paired fighters hold their spot on the front line (an entrance may have walked them elsewhere first)
+          if (act.foe && !a.to && Math.abs(a.x - act.x0) > 6) {
+            this.actWalk(a, act.x0, act.y0, 0.1, true);
+            act.next = jit(300, 500);
+            break;
+          }
           const o = this.actFoe(a);
           if (o && !a.to) {
             face(o);

@@ -16,6 +16,8 @@ export interface BookMap {
   edges: [string, string][];
   /** Rooms and streets folded into the map place that holds them. */
   group?: Record<string, string>;
+  /** The land's character where its place names do not tell: "waste" (ash and rock, the Darklands). */
+  land?: "waste";
 }
 
 /** Ground of the land around a place, how far it reaches (tiles) and how wooded it is. */
@@ -93,6 +95,8 @@ export function buildTerrain(m: BookMap): Terrain {
     return near.filter((o) => UNDER.has(o.bg)).length >= 2 ? { ...n, bg: "cave" as Bg } : n;
   });
   const cold = ids.filter((id) => /ice|snow|frozen|glacier|kalte|frost/.test(id)).length >= 4;
+  // the Darklands: ash and bare rock, hardly a tree (book 12, and any map that says so)
+  const waste = m.land === "waste" || ids.filter((id) => /darkland|helgedad|argazad|aarnak|gourdanak|durncrag|kaag|blight|ashen/.test(id)).length >= 4;
   const seed = ids.length * 31 + w;
 
   // ground kind by smooth votes of nearby places, woods likewise
@@ -116,8 +120,9 @@ export function buildTerrain(m: BookMap): Terrain {
     let best = 0;
     for (let k = 1; k < 9; k++) if (votes[k] > votes[best]) best = k;
     if (cold && best !== G.ROCK && best !== G.SAND) best = G.SNOW;
+    if (waste && best !== G.ROCK && best !== G.SAND && best !== G.SNOW) best = noise(x / 5, y / 5, 11) > 0.55 ? G.ROCK : G.DIRT;
     kind[y * w + x] = best;
-    trees[y * w + x] = td / tw;
+    trees[y * w + x] = (td / tw) * (waste ? 0.12 : 1);
   }
 
   // water: lakes beside lake places, sea round ships and coasts, ponds in swamps, a river
@@ -148,6 +153,20 @@ export function buildTerrain(m: BookMap): Terrain {
     } else if (n.bg === "swamp") {
       lakes.push({ x: n.x + 1.8, y: n.y + 1.3, rx: 1.7, ry: 1.1, sea: false, swamp: true });
       lakes.push({ x: n.x - 2, y: n.y + 2.2, rx: 1.2, ry: 0.8, sea: false, swamp: true });
+    }
+  }
+  // sea lanes: two places at sea (ships, open water, a coast) linked by the story are joined by open
+  // water, so a fleet between two ports sits on one sea instead of in ponds among the trees
+  const seaish = (bg: string) => bg === "ship" || bg === "sea" || bg === "coast";
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const [a, b] of m.edges) {
+    const na = byId.get(a), nb = byId.get(b);
+    if (!na || !nb || !seaish(na.bg) || !seaish(nb.bg)) continue;
+    const d = Math.hypot(nb.x - na.x, nb.y - na.y);
+    const steps = Math.max(1, Math.ceil(d / 2.5));
+    for (let i = 1; i < steps; i++) {
+      const k = i / steps;
+      lakes.push({ x: na.x + (nb.x - na.x) * k, y: na.y + (nb.y - na.y) * k + 1.2, rx: 3.6, ry: 3, sea: true });
     }
   }
   const rivers: Pt[][] = [];

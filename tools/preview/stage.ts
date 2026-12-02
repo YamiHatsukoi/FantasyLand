@@ -24,8 +24,10 @@ const CASES: Record<string, Section> = {
   ] },
   fly: { text: ["a"], scene: scene({ bg: "mountain", mounts: { lonewolf: "zlanbeast" } }), stage: [{ t: "a", do: [{ move: "lonewolf", to: 3 }] }] },
 };
-const sec = CASES[q.get("case") ?? "ride"];
-const book = { id: "preview", sections: { "1": sec }, actors: {}, items: {}, names: { disc: {} } } as unknown as Book;
+// ?book=<id>&sec=<n>: a real section of a packed book copied into ./books/
+const realBook = q.get("book") ? ((await (await fetch(`./books/${q.get("book")}.json`)).json()) as Book) : null;
+const sec = realBook ? realBook.sections[q.get("sec") ?? "1"] : CASES[q.get("case") ?? "ride"];
+const book = realBook ?? ({ id: "preview", sections: { "1": sec }, actors: {}, items: {}, names: { disc: {} } } as unknown as Book);
 const st = new Stage({ bg: sec.scene.bg, time: sec.scene.time, weather: sec.scene.weather, mood: sec.scene.mood, seed: "preview" } as never);
 document.body.append(st.canvas);
 const d = new Director(st, book, sec, withWeapon("lonewolf", "Sword"));

@@ -13,7 +13,7 @@
  */
 import { sfx } from "../audio/sfx";
 import { h } from "../ui/dom";
-import { creatureFrame, creatureSize } from "./art/creatures";
+import { creatureFrame, creatureKey, creatureSize } from "./art/creatures";
 import { isPersonActor, portrait, type Look } from "./art/people";
 import { isKnownProp, isLitProp, isLivingProp, propArt, propKind } from "./art/props";
 import { calmMotion } from "./motion";
@@ -22,6 +22,15 @@ import type { Beat, Book, Section, StageAction } from "./types";
 
 // ================================================================== helpers
 const HERO = "lonewolf";
+/** Characters who are riders by name (cavalry, horsemen, dragon riders): drawn on their mount unless the staging says otherwise. */
+export function autoMount(id: string): string | undefined {
+  const b = id.split("#")[0];
+  if (isMonster(b)) return undefined;
+  if (/yoacor-rider|dragon-?rider/.test(b)) return "dragon";
+  if (/(raven|bird|eagle|zlan|itikar|kraan)-?rider/.test(b)) return "kraan";
+  if (/cavalry|horseman|horsemen|horselord|horse-?archer|mounted|lancer|outrider|-rider$|^rider/.test(b)) return "horse";
+  return undefined;
+}
 const base = (id: string) => id.split("#")[0];
 const isHero = (id: string) => base(id) === HERO || base(id) === "hero";
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -318,14 +327,16 @@ export class Director {
   setup() {
     const entering = new Set<string>();
     for (const b of this.beats) for (const a of b.do ?? []) if ("enter" in a && a.enter) entering.add(base(str(a.enter)));
-    const cast = [HERO, ...this.sec.scene.actors.filter((a) => !isHero(a) && !entering.has(a))];
+    // a mount that someone rides as the section opens is not drawn again standing beside its rider
+    const ridden = new Set(Object.values(this.sec.scene.mounts ?? {}).map((m) => mountKey(m)));
+    const cast = [HERO, ...this.sec.scene.actors.filter((a) => !isHero(a) && !entering.has(a) && !(isMonster(a) && ridden.has(mountKey(a)) && mountKey(a) === creatureKey(a)))];
     const st = this.stage;
     const slots = st.scene.slots;
     st.actors = [];
     const order = cast.length === 1 ? [entering.size ? 1 : 2] : cast.length === 2 ? [1, 4] : cast.length === 3 ? [1, 3, 4] : [1, 2, 3, 4, 5, 0];
     cast.slice(0, 6).forEach((id, i) => {
       const s = slots[order[i] ?? i];
-      st.actors.push({ id, x: s.x, y: s.y, look: isHero(id) ? this.heroLook : undefined, facing: i === 0 ? "right" : "left", pose: "idle", phase: (i * 337) % 900, mount: this.sec.scene.mounts?.[id] ?? (isHero(id) ? this.sec.scene.mounts?.hero : undefined) });
+      st.actors.push({ id, x: s.x, y: s.y, look: isHero(id) ? this.heroLook : undefined, facing: i === 0 ? "right" : "left", pose: "idle", phase: (i * 337) % 900, mount: this.sec.scene.mounts?.[id] ?? (isHero(id) ? this.sec.scene.mounts?.hero : autoMount(id)) });
     });
     st.cam.x = W / 2; st.cam.y = H / 2; st.cam.zoom = 1;
   }
@@ -539,9 +550,9 @@ export class Director {
     const R = a as Record<string, string | number | undefined>;
     if ("enter" in a && a.enter) {
       const from = entered.length;
-      const res = this.enter(str(a.enter), str(R.from) || "right", R.at, Number(R.n) || 1, entered, R.n !== undefined && R.n !== "", R.mount ? str(R.mount) : undefined);
+      const res = this.enter(str(a.enter), str(R.from) || "right", R.at, Number(R.n) || 1, entered, R.n !== undefined && R.n !== "", R.mount ? str(R.mount) : autoMount(str(a.enter)));
       // {"enter": "szall", "n": 3, "mount": "horse"}: they ride in
-      if (R.mount) for (const x of entered.slice(from)) x.mount = str(R.mount);
+      for (const x of entered.slice(from)) { const m = R.mount ? str(R.mount) : autoMount(x.id); if (m && !x.mount) x.mount = m; }
       if (R.act) this.stage.setAct(entered.slice(from), str(R.act) as ActKind, str(R.with) || undefined);
       return res;
     }
@@ -825,6 +836,11 @@ export class Director {
       if (x.hidden) this.bringBack(x);
       const near = st.props.find((p) => isLivingProp(p.word) && Math.abs(p.x - x.x) < 60);
       if (near && /horse|ngựa/.test(mount)) st.props = st.props.filter((p) => p !== near);
+      // the beast standing on stage as an actor of its own is the one ridden: it goes under the rider
+      else {
+        const beast = st.actors.find((o) => o !== x && !o.hidden && isMonster(o.sprite ?? o.id) && mountKey(o.sprite ?? o.id) === mountKey(mount) && Math.abs(o.x - x.x) < 90);
+        if (beast) { beast.hidden = true; beast.act = undefined; }
+      }
       x.mount = mount;
       if (x.pose === "kneel") x.pose = "idle";
       if (!this.instant) { this.dust(x.x, x.y, 5); sfx("step"); }
