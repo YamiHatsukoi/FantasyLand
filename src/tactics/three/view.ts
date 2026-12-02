@@ -42,6 +42,8 @@ export const EL_COL: Record<string, string> = {
 
 export interface PlanUnit { uid: number; unitId: string; star: Star; items: string[]; x: number; y: number; bench: number }
 interface Shown {
+  /** Hình trạng thái gắn theo tướng (khiên một hướng, dây gánh đòn, vũ khí cường hoá, miễn khống chế). */
+  st?: { front?: THREE.Mesh; tether?: THREE.Mesh; emp?: THREE.Sprite; unstop?: THREE.Mesh };
   actor: Actor; unitId: string; star: number; key: string; hud: HTMLElement; yaw: number; px: number; pz: number; moving: boolean;
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
   els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
@@ -310,10 +312,74 @@ export class TacticsView {
     const s = this.shown.get(key);
     if (!s) return;
     if (s.aura) { this.scene.remove(s.aura); (s.aura.material as THREE.Material).dispose(); }
+    if (s.st) for (const o of Object.values(s.st)) if (o) { this.scene.remove(o); o.geometry?.dispose(); }
     s.actor.dispose();
     s.hud.remove();
     this.shown.delete(key);
   }
+  // ---------------------------------------------------------- hình trạng thái của chiêu mới
+  private stMats: Record<string, THREE.Material> | null = null;
+  private stMat(k: string): THREE.Material {
+    if (!this.stMats) {
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const g = c.getContext("2d")!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.4, "rgba(255,255,255,.45)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      const glow = new THREE.CanvasTexture(c);
+      const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide } as const;
+      this.stMats = {
+        front: new THREE.MeshBasicMaterial({ color: "#9ae4ff", opacity: 0.6, ...add }),
+        tether: new THREE.MeshBasicMaterial({ color: "#ffe08a", opacity: 0.55, ...add }),
+        emp: new THREE.SpriteMaterial({ map: glow, color: "#ffb860", transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+        unstop: new THREE.MeshBasicMaterial({ color: "#ffd84a", opacity: 0.6, ...add }),
+      };
+    }
+    return this.stMats[k];
+  }
+  /** Bật / tắt / đặt vị trí hình trạng thái theo dữ liệu của tướng trong trận. */
+  private statusVis(s: Shown, f: Fighter, b: ArenaBattle, x: number, z: number, tg: Fighter | null | undefined) {
+    const t = b.time, on = f.alive;
+    const st = (s.st ??= {});
+    const get = <K extends keyof NonNullable<Shown["st"]>>(k: K, make: () => NonNullable<NonNullable<Shown["st"]>[K]>) => { if (!st[k]) { st[k] = make() as never; this.scene.add(st[k]!); } return st[k]!; };
+    // khiên một hướng: tấm cong phát sáng chắn trước mặt
+    const frontOn = on && (f.frontT ?? 0) > t;
+    if (frontOn || st.front) {
+      const m = get("front", () => new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 1.9, 16, 1, true, -0.9, 1.8), this.stMat("front")));
+      m.visible = frontOn;
+      if (frontOn) {
+        const yaw = tg ? Math.atan2(this.fpos(tg).x - x, this.fpos(tg).z - z) : (f.side === 0 ? Math.PI : 0);
+        m.position.set(x, 0.95, z); m.rotation.y = yaw;
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.5 + Math.sin(t * 9) * 0.1;
+      }
+    }
+    // gánh đòn: dây sáng từ người bảo hộ tới đồng minh được bảo hộ
+    const prot = on && (f.protT ?? 0) > t ? b.fighters.find((o) => o.uid === f.protBy && o.alive) : undefined;
+    if (prot || st.tether) {
+      const m = get("tether", () => new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true), this.stMat("tether")));
+      m.visible = !!prot;
+      if (prot) {
+        const a = new THREE.Vector3(x, 1.1, z), pp = this.fpos(prot), c = new THREE.Vector3(pp.x, 1.1, pp.z);
+        const d = c.clone().sub(a), len = d.length();
+        m.position.copy(a).addScaledVector(d, 0.5); m.scale.set(1, Math.max(0.01, len), 1);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+      }
+    }
+    // cường hoá đòn đánh: quầng lửa ở tay, nhấp nháy theo số đòn còn lại
+    const empOn = on && (f.empN ?? 0) > 0;
+    if (empOn || st.emp) {
+      const sp = get("emp", () => new THREE.Sprite(this.stMat("emp") as THREE.SpriteMaterial));
+      sp.visible = empOn;
+      if (empOn) { sp.position.set(x + 0.35, s.actor.height * 0.55, z + 0.25); sp.scale.setScalar(0.9 + (f.empN ?? 0) * 0.12 + Math.sin(t * 14) * 0.1); }
+    }
+    // miễn khống chế: vòng vàng xoay dưới chân
+    const unOn = on && f.ccImmune > t && f.ccImmune < 900;
+    if (unOn || st.unstop) {
+      const m = get("unstop", () => { const r = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.9, 6), this.stMat("unstop")); r.rotation.x = -Math.PI / 2; return r; });
+      m.visible = unOn;
+      if (unOn) { m.position.set(x, 0.06, z); m.rotation.z = t * 2; }
+    }
+  }
+
   /** Hiệu ứng lên sao (gọi khi ghép tướng). */
   starUp(uid: number, star: number) {
     const s = this.shown.get(`p:${uid}`);
@@ -502,7 +568,7 @@ export class TacticsView {
       case "cast": {
         const s = this.shownOf(e.uid);
         if (!s) return;
-        s.actor.cast();
+        s.actor.cast(e.spell.fx);
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
         // không hiện tên chiêu: FX + động tác đã đủ (như TFT)
@@ -534,7 +600,14 @@ export class TacticsView {
         if (s) this.text(new THREE.Vector3(s.px, s.actor.height + 0.6, s.pz), e.kind === "gold" ? `+${e.n} vàng` : e.kind === "xp" ? `+${e.n} KN` : `+${e.n} lượt đổi`, "gold", true);
         break;
       }
-      case "status": break;
+      case "status": {
+        const s = this.shownOf(e.uid);
+        if (!s) break;
+        const at = new THREE.Vector3(s.px, s.actor.height * 0.6, s.pz);
+        if (e.s === "shred") this.fx.burstParticles(at, "earth", 10, 3, 0.45, 0.12, 0.5, 6);
+        else if (e.s === "buff") this.fx.rise(new THREE.Vector3(s.px, 0.1, s.pz), "light", 6, 0.5, 1.2, 0.1);
+        break;
+      }
       case "move": break;
     }
   }
@@ -649,6 +722,7 @@ export class TacticsView {
         if (k > 0.97 && !s.actor.isDead && !(s as any).landed) { (s as any).landed = true; this.fx.dust(p, 8); }
       }
       s.actor.setStun(f.alive && f.stun > b.time);
+      this.statusVis(s, f, b, p.x, p.z, tg);
       s.actor.update(dt, { x: p.x, y, z: p.z, yaw: s.yaw, camYaw: 0, moving: moving && f.alive });
       // thanh máu, khiên, năng lượng
       const sh = f.shields.reduce((a, x) => a + (x.until > b.time ? x.amt : 0), 0);

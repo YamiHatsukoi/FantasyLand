@@ -263,11 +263,30 @@ export class Actor {
     return hitAt / sp;
   }
   /** Tung chiêu. */
-  cast() {
+  cast(fx?: { k: string; o: Record<string, string> }[]) {
     if (this.dead) return;
     if (this.quad) { this.atkT = this.beast!.atkT * 1.4; return; }
-    this.rig.play(this.ro!.cls === "staff" ? "st1" : "spell", { speed: 1.1 });
+    this.rig.play(this.castClip(fx ?? []), { speed: 1.1 });
     this.flash("#ffffff", 0.5, 3);
+  }
+  /** Động tác tung chiêu theo hiệu ứng chính: chém mạnh bằng vũ khí, cầu nguyện khi hồi máu / che chắn, dậm khiên khi khiêu khích… */
+  private castClip(fx: { k: string; o: Record<string, string> }[]): string {
+    const r = this.ro!, ks = new Set(fx.map((e) => e.k)), has = (k: string) => ks.has(k);
+    const A = window.HD2DAnims, ok = (n: string) => (A[n] ? n : "spell");
+    const combo = WEAPON_COMBO[r.wep] ?? window.HD2DCombat?.classes?.[r.cls]?.combo ?? [];
+    const heavy = combo[combo.length - 1];
+    if (has("summon") || has("revive")) return ok("raise");
+    if (has("protect") || (has("heal") && !has("dmg"))) return ok("pray");
+    if (has("front") || has("taunt")) return ok("plant");
+    if (has("transform") || (has("stack") && !has("dmg"))) return ok("flex");
+    if (has("leap") || has("blink") || has("dash")) return heavy && A[heavy] ? heavy : ok("roll");
+    if (has("empower")) return ok("twirl");
+    const d = fx.find((e) => e.k === "dmg");
+    if (d && (d.o.fx === "slash" || d.o.fx === "ring") && heavy && A[heavy] && !["wand", "staff"].includes(r.cls)) return heavy;
+    if (["gun", "crossbow", "cannon"].includes(r.wep)) return "gn1";
+    if (r.cls === "bow") return "bow_release";
+    if (d && (d.o.fx === "meteor" || fx.some((e) => e.k === "zone"))) return ok("raise");
+    return r.cls === "staff" ? "st1" : r.cls === "wand" ? "w1" : "spell";
   }
   hurt(big: boolean) {
     if (this.dead) return;
