@@ -13,6 +13,26 @@ declare const __ATLAS_VER__: string;
 const DB = "tf-atlas", STORE = "atlas";
 const VER = typeof __ATLAS_VER__ === "string" ? __ATLAS_VER__ : "dev";
 
+/**
+ * Atlas lưu nén: ảnh chỉ số chỉ dùng 2 kênh (R = nhóm màu, G = sắc độ; B = 0, A = 255 cố định), lại toàn ô trống
+ * → giữ 2 kênh rồi gzip (CompressionStream, chạy ngoài luồng chính): ~95 MB còn vài MB, nạp không khựng.
+ */
+async function pack(atlas: any): Promise<any> {
+  const src = atlas.data as Uint8Array, n = src.length / 4, rg = new Uint8Array(n * 2);
+  for (let i = 0; i < n; i++) { rg[i * 2] = src[i * 4]; rg[i * 2 + 1] = src[i * 4 + 1]; }
+  let data: Blob | Uint8Array = rg;
+  if (typeof CompressionStream !== "undefined") data = await new Response(new Blob([rg]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  return { ...atlas, data, packed: true };
+}
+async function unpack(rec: any): Promise<any> {
+  if (!rec.packed) return rec;
+  const rg = rec.data instanceof Blob ? new Uint8Array(await new Response(rec.data.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()) : rec.data as Uint8Array;
+  const n = rg.length / 2, data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { const a = rg[i * 2], t = rg[i * 2 + 1]; data[i * 4] = a; data[i * 4 + 1] = t; data[i * 4 + 3] = 255; }
+  const { packed: _p, ...rest } = rec;
+  return { ...rest, data };
+}
+
 function openDb(): Promise<IDBDatabase | null> {
   return new Promise((res) => {
     if (typeof indexedDB === "undefined") return res(null);
@@ -54,11 +74,15 @@ export function preloadActors(onProgress?: (done: number, total: number) => void
     const stored = new Map<string, any>();
     if (db) {
       try {
+        // đọc từng bản ghi (không getAll một cục ~MB) rồi giải nén dần
         const t = db.transaction(STORE, "readonly");
-        const rq = t.objectStore(STORE).getAll();
-        const keys = t.objectStore(STORE).getAllKeys();
-        await done(t);
-        (keys.result as string[]).forEach((k, i) => { const v = (rq.result as any[])[i]; if (v && v.ver === VER) stored.set(k, v.atlas); });
+        const rq = t.objectStore(STORE).openCursor();
+        const raw: [string, any][] = [];
+        await new Promise<void>((res) => {
+          rq.onsuccess = () => { const c = rq.result; if (!c) return res(); if (c.value?.ver === VER && c.value.atlas?.packed) raw.push([String(c.key), c.value.atlas]); c.continue(); };
+          rq.onerror = () => res();
+        });
+        for (const [k, a] of raw) stored.set(k, await unpack(a));
       } catch { /* kho hỏng: dựng lại */ }
     }
     const fresh: [string, any][] = [];
@@ -67,7 +91,7 @@ export function preloadActors(onProgress?: (done: number, total: number) => void
       const key = C.key(opts);
       const hit = stored.get(key);
       if (hit) C.put(THREE, key, hit);
-      else if (!C.has(key)) { const b = C.bake(THREE, opts); fresh.push([b.key, b.atlas]); }
+      else { const b = C.bake(THREE, opts); fresh.push([b.key, b.atlas]); } // dựng mới, hoặc lấy bản đã có trong bộ nhớ để lưu
       n++;
       // nạp từ kho thì chạy một mạch; dựng mới thì nhường khung hình sau mỗi ~12 ms
       if (performance.now() - t0 > 12) { onProgress?.(n, total); await new Promise((r) => requestAnimationFrame(() => r(null))); t0 = performance.now(); }
@@ -76,10 +100,13 @@ export function preloadActors(onProgress?: (done: number, total: number) => void
     if (db) {
       try {
         if (fresh.length) {
+          // nén trước (bất đồng bộ), ghi trong một giao dịch ngắn
+          const recs: [string, any][] = [];
+          for (const [k, atlas] of [...stored.entries(), ...fresh]) recs.push([k, await pack(atlas)]);
           const t = db.transaction(STORE, "readwrite");
           const st = t.objectStore(STORE);
-          st.clear(); // kho cũ (bản dựng khác) bỏ hết
-          for (const [k, atlas] of [...stored.entries()].map(([k, a]) => [k, a] as [string, any]).concat(fresh)) st.put({ ver: VER, atlas }, k);
+          st.clear(); // kho cũ (bản dựng khác / chưa nén) bỏ hết
+          for (const [k, atlas] of recs) st.put({ ver: VER, atlas }, k);
           await done(t);
         }
       } catch { /* hết chỗ lưu: bỏ qua, lần sau dựng lại */ }

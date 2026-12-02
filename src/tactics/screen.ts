@@ -140,7 +140,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       ov = h("div", { class: "tf-loading" }, h("b", null, "Đang chuẩn bị nhân vật…"), h("div", { class: "bar" }, bar));
       el.append(ov);
     }, 200);
-    void preloadActors((n, t) => { if (bar) bar.style.width = `${Math.round((n / Math.max(1, t)) * 100)}%`; }).finally(() => { clearTimeout(timer); ov?.remove(); });
+    view.holdQuality(true);
+    void preloadActors((n, t) => { if (bar) bar.style.width = `${Math.round((n / Math.max(1, t)) * 100)}%`; }).finally(() => { clearTimeout(timer); ov?.remove(); view.holdQuality(false); });
   }
   let save = loadSave(session);
   let alive = true;
@@ -165,7 +166,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     if (!alive) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    tick(dt);
+    // một lỗi vẽ / hiệu ứng không được làm đứng cả trận: ghi lại rồi chạy tiếp khung sau
+    try { tick(dt); } catch (e) { console.error(e); }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

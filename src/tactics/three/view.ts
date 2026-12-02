@@ -48,7 +48,7 @@ interface Shown {
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
   els?: { hp: HTMLElement; gh: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
   /** Vòng sáng dưới chân tướng ★3+. */
-  aura?: THREE.Mesh; /** đòn đã tính xong nhưng chưa chạm tới (chưa trừ trên thanh máu) */ pend?: { amt: number; abs: number }; /** thời điểm (giờ view) đòn cuối chạm */ landT?: number; barKey?: string; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+  aura?: THREE.Mesh; /** đòn đã tính xong nhưng chưa chạm tới (chưa trừ trên thanh máu) */ pend?: { amt: number; abs: number }; /** thời điểm (giờ view) đòn cuối chạm */ landT?: number; placed?: boolean; barKey?: string; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
 }
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
@@ -170,6 +170,8 @@ export class TacticsView {
     this.fx.setPixelRatio(pr);
     this.renderer.setSize(this.w, this.h, false);
   }
+  /** Tạm không đo FPS (đang nạp nhân vật: khựng do nạp, không phải do máy yếu → khỏi hạ chất lượng oan). */
+  holdQuality(on: boolean) { this.fpsWait = on ? 1e9 : 3; this.fpsAcc = 0; this.fpsN = 0; }
   /** Đo FPS vài giây một lần; chậm thì hạ chất lượng một bậc (không nâng lại để khỏi giật qua lại). */
   private autoQuality(dt: number) {
     if (this.fpsWait > 0) { this.fpsWait -= dt; return; }
@@ -513,7 +515,7 @@ export class TacticsView {
     if (!b) return;
     const ev = b.events;
     this.cur = null;
-    for (; this.evIndex < ev.length; this.evIndex++) this.onEvent(ev[this.evIndex], b);
+    for (; this.evIndex < ev.length; this.evIndex++) { try { this.onEvent(ev[this.evIndex], b); } catch (err) { console.error(err); } }
     if (this.evIndex > 4000) { ev.splice(0, this.evIndex); this.evIndex = 0; }
   }
 
@@ -731,7 +733,6 @@ export class TacticsView {
     if (has("steal", "exec", "sunder", "hurt") && !visual) for (const t of foesHit) this.fx.slash(new THREE.Vector3(t.px, t.actor.height * 0.55, t.pz), el, 2, true);
     // chiêu chỉ gây hiệu ứng lên địch (khống chế, độc…) mà không có đạn / vùng: dấu phép dưới chân từng đích
     if (!visual && foesHit.length) for (const t of foesHit) this.fx.mark(new THREE.Vector3(t.px, 0, t.pz), el);
-    if (big && visual) this.shake = Math.max(this.shake, 0.08);
   }
 
   /** Đòn chạm tới nơi: lúc này mới có số, tia lửa, nhoáng đỏ (thanh máu theo `pend`). */
@@ -755,7 +756,6 @@ export class TacticsView {
     s.actor.hurt(e.crit || e.amount > 300);
     this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
     this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
-    if (e.crit) this.shake = Math.max(this.shake, 0.1);
   }
 
   private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }) {
@@ -763,10 +763,10 @@ export class TacticsView {
     const r = Math.max(0.6, radius) * HEX * 0.9;
     const fp = from ? hexPos(from.x, from.y) : null;
     switch (kind) {
-      case "ring": this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.6); if (radius >= 2) this.shake = Math.max(this.shake, 0.15); break;
-      case "meteor": this.fx.meteor(p, el, r, () => { this.shake = Math.max(this.shake, 0.22); }); break;
+      case "ring": this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.6); break;
+      case "meteor": this.fx.meteor(p, el, r, () => undefined); break;
       case "bolt": if (fp) this.fx.missile("orb", fp.setY(1.2), () => p.clone().setY(1), el, 0.22, 0.3, true); break;
-      case "whirl": this.fx.whirl(p, el, Math.max(1, radius) * HEX * 0.85); this.shake = Math.max(this.shake, 0.1); break;
+      case "whirl": this.fx.whirl(p, el, Math.max(1, radius) * HEX * 0.85); break;
       case "chain": if (fp) this.fx.zap(fp.setY(1.1), p.clone().setY(1.1), el); break;
       case "beam": if (fp) { const dir = p.clone().sub(fp).setY(0).normalize(); this.fx.beam(fp.clone().setY(1), fp.clone().addScaledVector(dir, HEX * 6).setY(1), el); } break;
       case "slash": this.fx.slash(p.clone().setY(1.1), el, 2.2, true); break;
@@ -803,7 +803,7 @@ export class TacticsView {
     else this.syncPlan(dt, seen);
     for (const k of [...this.shown.keys()]) if (!seen.has(k) && !(this.battle && k.startsWith("p:"))) this.drop(k);
     // hẹn giờ của hiệu ứng, FX, cây, cờ, đuốc
-    for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); t.fn(); }
+    for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); try { t.fn(); } catch (e) { console.error(e); } }
     this.fx.update(dt);
     this.uTime.value = this.time;
     this.forest?.update(this.camera, this.camLook);
@@ -830,6 +830,8 @@ export class TacticsView {
         const g = this.ground(this.drag.px, this.drag.py) ?? new THREE.Vector3();
         p = g.setY(0.9);
       } else p = u.bench >= 0 ? benchPos(u.bench, enemy) : enemy ? hexPos(COLS - 1 - u.x, ROWS - 1 - u.y) : hexPos(u.x, u.y);
+      // tướng vừa xuất hiện: đặt thẳng vào chỗ (trước đây trượt từ giữa sân tới → nhân vật ở sảnh lướt / giật khi mới hiện)
+      if (!s.placed) { s.placed = true; s.px = p.x; s.pz = p.z; }
       const k = Math.min(1, dt * 14);
       const moving = Math.hypot(p.x - s.px, p.z - s.pz) > 0.05;
       s.px += (p.x - s.px) * k; s.pz += (p.z - s.pz) * k;

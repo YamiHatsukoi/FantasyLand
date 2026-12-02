@@ -211,7 +211,8 @@ export class Actor {
     if (this.quad) {
       const B = this.beast!;
       let name: string;
-      if (this.atkT > 0) name = B.atk[Math.min(B.atk.length - 1, Math.floor((1 - this.atkT / B.atkT) * B.atk.length))];
+      // atkT có thể lớn hơn B.atkT (tung chiêu kéo dài ×1,4): kẹp chỉ số khung vào [0, n−1], không thì khung undefined → văng lỗi, đứng trận
+      if (this.atkT > 0) name = B.atk[Math.max(0, Math.min(B.atk.length - 1, Math.floor((1 - Math.min(1, this.atkT / B.atkT)) * B.atk.length)))];
       else if (B.fly) name = B.fly[Math.floor(this.t * 10) % B.fly.length];
       else name = s.moving ? B.run[Math.floor(this.walk / B.step) % B.run.length] : B.idle;
       const rel = Math.atan2(Math.sin(s.yaw - s.camYaw), Math.cos(s.yaw - s.camYaw));
