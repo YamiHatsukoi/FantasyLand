@@ -452,7 +452,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     // ----- vẽ lại giao diện
     let lastShopShown = false;
     const isPlanning = () => (m.phase === "plan" || m.phase === "augment") && !battle;
-    const shopShown = () => shopOpen && isPlanning();
+    const shopShown = () => shopOpen && isPlanning() && !(m.phase === "augment" && !augHidden);
     function refresh() {
       const p = me();
       const planning = isPlanning();
@@ -822,21 +822,27 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     function openAugment() {
       const p = me();
       if (!p.augmentOffer) { m.phase = "plan"; refresh(); return; }
+      const TIER = ["", "Bạc", "Vàng", "Lăng Kính"];
       const render = () => {
         const offer = p.augmentOffer ?? [];
+        const t = m.augTier;
         overlay.replaceChildren(augHidden
-          ? h("button", { class: "tf-btn gold tf-aug-show", type: "button", onclick: () => { augHidden = false; render(); } }, "Chọn Lõi")
-          : h("div", { class: "tf-augs" },
-            h("h2", null, `Chọn Lõi ${["", "Bạc", "Vàng", "Lăng Kính"][m.augTier]}`),
+          ? h("button", { class: "g-augshow", type: "button", onclick: () => { augHidden = false; render(); refresh(); } }, icon("gem"), h("span", null, "Chọn Lõi"))
+          : h("div", { class: `g-augs t${t}` },
+            h("div", { class: "hd g-sh" }, h("small", null, `Lõi ${TIER[t]}`), h("b", null, "CHỌN MỘT LÕI")),
             h("div", { class: "row" }, offer.map((id, slot) => {
               const a = AUGMENT_BY_ID[id];
               const used = p.augmentRerolled?.[slot];
               return h("div", { class: "slot" },
-                h("button", { class: `tf-aug t${a.tier}`, type: "button", onclick: () => { M.pickAugment(m, p, id); sfx("good"); augHidden = false; overlay.replaceChildren(); afterChange(); } },
-                  h("div", { class: "ic" }, a.icon), h("b", null, a.name), h("p", null, a.desc)),
-                h("button", { class: "tf-btn small", type: "button", disabled: used, onclick: () => { const err = M.rerollAugment(m, p, slot); if (err) toast(err, "bad"); else sfx("click"); storeMatch(session, m); render(); } }, used ? "Đã đổi" : "Đổi"));
+                h("button", { class: `g-aug t${a.tier}`, type: "button", onclick: () => { M.pickAugment(m, p, id); sfx("good"); augHidden = false; overlay.replaceChildren(); afterChange(); } },
+                  h("span", { class: "gem" }, h("span", null, a.icon)),
+                  h("b", null, a.name),
+                  h("i", { class: "sep" }),
+                  h("p", null, a.desc)),
+                h("button", { class: "g-reroll", type: "button", disabled: used, title: used ? "Đã đổi" : "Đổi Lõi này (1 lần)",
+                  onclick: () => { const err = M.rerollAugment(m, p, slot); if (err) toast(err, "bad"); else sfx("click"); storeMatch(session, m); render(); } }, icon("refresh")));
             })),
-            h("button", { class: "tf-btn small", type: "button", onclick: () => { augHidden = true; render(); } }, "Xem sân")));
+            h("button", { class: "g-hide", type: "button", onclick: () => { augHidden = true; render(); refresh(); } }, icon("arena"), "Xem sân")));
       };
       render();
     }
@@ -852,10 +858,24 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       carouselT = 0.8;
       carouselWall = performance.now();
       carouselPick = false;
-      overlay.replaceChildren(h("div", { class: "tf-carousel-msg" }, h("b", null, "Chợ Tướng"),
-        h("span", null, ahead.length ? `Máu thấp chọn trước: ${ahead.map((id) => m.players[id].name).join(", ")}` : "Bạn được chọn trước. Chạm vào một tướng để lấy tướng và trang bị đi kèm.")));
+      carouselAheadIds = ahead;
+      renderCarouselMsg();
     }
     let carouselWall = performance.now();
+    let carouselAheadIds: number[] = [];
+    /** Băng Chợ Tướng: thứ tự chọn (máu thấp chọn trước), người đang chọn sáng lên, tới lượt mình thì nhắc chạm. */
+    function renderCarouselMsg() {
+      const done = carouselAheadIds.length - carouselQueue.length;
+      const order = [...carouselAheadIds, 0];
+      overlay.replaceChildren(h("div", { class: "g-carousel" },
+        h("div", { class: "hd g-sh" }, icon("wheel"), h("b", null, "CHỢ TƯỚNG")),
+        h("div", { class: "order" }, order.map((pid, i) => {
+          const pl = m.players[pid];
+          const st = i < done ? "done" : i === done ? "now" : "";
+          return h("span", { class: `who ${st} ${pid === 0 ? "me" : ""}`, title: pl.name }, h("span", { class: "av" }, h("span", null, pl.icon)), h("small", null, pid === 0 ? "Bạn" : String(Math.max(0, pl.hp))));
+        })),
+        h("div", { class: "tip g-sh" }, carouselQueue.length ? `${m.players[carouselAheadIds[done]]?.name ?? ""} đang chọn… (máu thấp chọn trước)` : "Tới lượt bạn: chạm vào một tướng để lấy tướng và trang bị đi kèm")));
+    }
     function carouselTick() {
       // đồng hồ thật (không phụ thuộc tốc độ khung hình)
       const now = performance.now(), dt = (now - carouselWall) / 1000;
@@ -867,7 +887,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           const taken = m.carousel!.map((s, k) => (k === i || (s.takenBy !== null && !carouselQueue.includes(k)) ? s.takenBy : null));
           view.updateCarousel(taken);
           carouselT = 0.7;
-          if (!carouselQueue.length) overlay.querySelector(".tf-carousel-msg span")?.replaceChildren("Tới lượt bạn: chạm vào một tướng để lấy tướng và trang bị đi kèm.");
+          renderCarouselMsg();
         }
       } else carouselPick = true;
     }
