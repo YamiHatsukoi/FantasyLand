@@ -509,6 +509,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const showT = battle || (save.timer && m.phase === "plan");
       const pct = battle ? Math.min(100, (battle.time / 45) * 100) : showT ? (planT / planMax()) * 100 : 0;
       top.hidden = shopShown();
+      // đang đánh: thu gọn thanh vòng, chỉ còn đồng hồ
+      top.classList.toggle("fight", !!battle);
       top.replaceChildren();
       append(top, [
         h("div", { class: "g-banner" },

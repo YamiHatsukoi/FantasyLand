@@ -500,3 +500,9 @@
 .g-aug .gem > span .tf-glc { width: 62%; height: 62%; filter: drop-shadow(0 0 calc(6px * var(--k)) var(--tc)); }
 .tf-aug-mini .agl .tf-glc { width: 20px; height: 20px; }
 .tf-spell .ic .tf-glc { width: 1.05em; height: 1.05em; }
+
+/* đang đánh: thanh vòng thu gọn, chỉ còn đồng hồ + thanh thời gian */
+.g-track.fight .g-banner .st, .g-track.fight .g-banner .g-rounds { display: none; }
+.g-track.fight .g-banner { height: calc(50px * var(--k)); padding: 0 calc(50px * var(--k)); gap: 0; }
+.g-track.fight .g-clock { justify-content: center; min-width: calc(96px * var(--k)); font-size: calc(28px * var(--k)); }
+.g-track.fight .g-tbar { width: calc(100% - 70px * var(--k)); }
