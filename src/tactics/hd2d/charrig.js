@@ -1,4 +1,4 @@
-// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi: thêm api.dispose(), tham số update({ lean }) và mảnh sprite phóng theo root.scale (ngả nhân vật về phía camera) cho Tactics Fantasy.
+// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi: thêm api.dispose(), tham số update({ lean, idlePose, idleSeed }) và mảnh sprite phóng theo root.scale (ngả nhân vật về phía camera) cho Tactics Fantasy.
 // =====================================================================
 //  charrig.js — bộ xương 3D + mảnh sprite billboard (kiểu EthrA)
 //
@@ -262,11 +262,75 @@
           rr.set(rr.x + (v[0] + sw - rr.x) * aw, rr.y + (v[1] - rr.y) * aw, rr.z + (v[2] - (bn === 'shoulderR' ? 0.1 * r : 0) - rr.z) * aw);
         }
       }
+      // (Tactics Fantasy) dáng đứng chờ riêng theo vai trò / vũ khí, như tướng TFT: luôn sẵn sàng chiến đấu, mỗi kiểu một nhịp
+      if (s.idlePose && idle > 0.01) idlePose(s.idlePose, A.t + (s.idleSeed || 0), idle * (1 - A.blockW));
       // khiên: tay trái hơi co, khiên ốp cẳng tay
       A.shieldW += ((s.shield ? 1 : 0) - A.shieldW) * Math.min(1, dt * 6);
       // (tay cầm khiên do IK đặt trong procedural: mặt khiên luôn hướng ra trước)
       A.yawOff = 0; A.hipsDY = 0;
       airClimbPose(dt, s);
+    }
+    // ---------- (Tactics Fantasy) dáng đứng chờ: [x, y, z] mục tiêu mỗi xương + dao động theo nhịp riêng ----------
+    function idlePose(kind, t, w) {
+      const b = bones, br = Math.sin(t * 2.1), sl = Math.sin(t * 1.15), fast = Math.abs(Math.sin(t * 4.6));
+      const P = (bn, x, y, z) => mixR(b[bn], x, y, z, w);
+      const dy = (v) => { b.hips.position.y += v * w; };
+      switch (kind) {
+        case 'warrior':   // thế thủ kiếm: chân trước chân sau, vặn hông, kiếm giơ chếch trước ngực, nhún thở mạnh
+          P('hips', 0.1, -0.32 + 0.04 * sl, 0); P('neck', 0.04, 0.3, 0);
+          P('hipL', -0.42, 0, 0.14); P('kneeL', 0.5 + 0.05 * br, 0, 0); P('hipR', 0.28, 0, -0.14); P('kneeR', 0.32 + 0.05 * br, 0, 0);
+          P('shoulderR', -1.05 + 0.06 * br, 0, -0.32); P('elbowR', -1.25, 0, 0); P('gripR', -0.55, 0, 0);
+          P('shoulderL', -0.55, 0, 0.38); P('elbowL', -1.05, 0, 0); dy(-0.07 - 0.012 * br); break;
+        case 'heavy':     // đại kiếm / rìu: vác chéo vai, đứng dạng chân vững, thở nặng chậm
+          P('hips', 0.06, -0.45, 0); P('neck', 0.02, 0.42, 0);
+          P('hipL', -0.25, 0, 0.22); P('kneeL', 0.3, 0, 0); P('hipR', 0.2, 0, -0.22); P('kneeR', 0.25, 0, 0);
+          P('shoulderR', -2.35 + 0.05 * sl, 0, -0.55); P('elbowR', -1.6, 0, 0); P('gripR', -0.4, 0, 0.5);
+          P('shoulderL', -0.4, 0, 0.3); P('elbowL', -0.6, 0, 0); dy(-0.05 - 0.016 * sl); break;
+        case 'tank':      // khiên dựng trước người, khom thấp, nặng nề
+          P('hips', 0.14, -0.18, 0); P('neck', -0.04, 0.16, 0);
+          P('hipL', -0.48, 0, 0.18); P('kneeL', 0.62, 0, 0); P('hipR', 0.22, 0, -0.18); P('kneeR', 0.45, 0, 0);
+          P('shoulderR', -0.55, 0, -0.3); P('elbowR', -1.1, 0, 0); P('gripR', -0.9, 0, 0); dy(-0.09 - 0.01 * sl); break;
+        case 'assassin':  // khom sâu, người đổ tới, hai lưỡi dao một trước một ngược, nhún liên tục trên mũi chân
+          P('hips', 0.42, -0.25, 0); P('neck', -0.32, 0.25, 0);
+          P('hipL', -0.85, 0, 0.2); P('kneeL', 1.05, 0, 0); P('hipR', 0.05, 0, -0.2); P('kneeR', 0.95, 0, 0);
+          P('shoulderR', -0.75, 0, -0.55); P('elbowR', -1.5, 0, 0); P('gripR', -0.4, 0, 0);
+          P('shoulderL', 0.35, 0, 0.5); P('elbowL', -1.25, 0, 0); P('gripL', -1.8, 0, 0); dy(-0.16 + 0.03 * fast); break;
+        case 'archer':    // dồn trọng tâm một chân, cung hạ thấp, đầu quét nhìn xa
+          P('hips', 0.02, -0.15, 0.07); P('neck', 0.03, 0.35 * Math.sin(t * 0.55), 0);
+          P('hipL', -0.12, 0, 0.18); P('kneeL', 0.28, 0, 0); P('hipR', 0.06, 0, -0.04); P('kneeR', 0.05, 0, 0);
+          P('shoulderR', 0.1, 0, -0.18); P('elbowR', -0.4, 0, 0); b.hips.position.x += 0.025 * w; dy(-0.02 - 0.008 * br); break;
+        case 'gunner':    // bưng nỏ chéo ngực, mũi chĩa xuống đất, xoay nhẹ
+          P('hips', 0.05, -0.3 + 0.05 * sl, 0); P('neck', 0, 0.3, 0);
+          P('hipL', -0.3, 0, 0.12); P('kneeL', 0.3, 0, 0); P('hipR', 0.15, 0, -0.12); P('kneeR', 0.15, 0, 0); dy(-0.03 - 0.008 * br); break;
+        case 'mage':      // gậy chống xuống đất phía trước, tay kia ngửa lòng bàn tay vờn phép, người lơ lửng nhẹ
+          P('hips', -0.03, -0.12, 0); P('neck', 0.08, 0.1, 0);
+          P('hipL', -0.1, 0, 0.08); P('kneeL', 0.1, 0, 0); P('hipR', 0.08, 0, -0.08); P('kneeR', 0.1, 0, 0);
+          P('shoulderR', -0.6, 0, -0.32); P('elbowR', -0.5, 0, 0); P('gripR', -1.55, 0, 0);
+          P('shoulderL', -1.25 + 0.12 * sl, 0.2, 0.55); P('elbowL', -1.2 + 0.1 * sl, 0, 0); P('gripL', -0.6, 0, 0); dy(0.02 + 0.025 * sl); break;
+        case 'caster':    // đũa phép giơ cao xoay vòng nhỏ, tay kia sau lưng
+          P('hips', 0, -0.2, 0); P('neck', 0.06, 0.2, 0);
+          P('hipL', -0.18, 0, 0.1); P('kneeL', 0.18, 0, 0); P('hipR', 0.12, 0, -0.08);
+          P('shoulderR', -1.7 + 0.12 * Math.sin(t * 2.6), 0.15 * Math.cos(t * 2.6), -0.25); P('elbowR', -0.7, 0, 0); P('gripR', -0.5, 0, 0);
+          P('shoulderL', 0.45, 0, 0.12); P('elbowL', -1.1, 0, 0); dy(-0.01 * br); break;
+        case 'support':   // hai tay chắp trước ngực, cúi đầu cầu nguyện, đung đưa êm
+          P('hips', 0.02, 0, 0.03 * sl); P('neck', 0.22, 0, -0.03 * sl);
+          P('hipL', -0.05, 0, 0.05); P('hipR', 0.05, 0, -0.05); P('kneeL', 0.08, 0, 0); P('kneeR', 0.08, 0, 0);
+          P('shoulderL', -0.95, 0, 0.5); P('elbowL', -1.7, 0, 0); P('shoulderR', -0.95, 0, -0.5); P('elbowR', -1.7, 0, 0); dy(-0.01 * br); break;
+        case 'bard':      // lắc lư theo nhịp, tay gảy đàn
+          P('hips', 0.02, 0.1 * Math.sin(t * 2.4), 0.09 * Math.sin(t * 2.4)); P('neck', 0.05, 0, -0.12 * Math.sin(t * 2.4));
+          P('hipL', -0.1 - 0.1 * Math.sin(t * 2.4), 0, 0.08); P('kneeL', 0.15 + 0.15 * Math.max(0, Math.sin(t * 2.4)), 0, 0); P('hipR', 0.05, 0, -0.08);
+          P('shoulderL', -0.95, 0, 0.42); P('elbowL', -1.25, 0, 0); P('shoulderR', -0.7, 0, -0.18); P('elbowR', -1.35 + 0.22 * Math.sin(t * 9), 0, 0);
+          dy(-0.015 * Math.abs(Math.sin(t * 2.4))); break;
+        case 'brawler':   // tay không: hai nắm đấm che cằm, nhún bật trên mũi chân như võ sĩ
+          P('hips', 0.12, -0.35, 0); P('neck', 0.1, 0.32, 0);
+          P('hipL', -0.4, 0, 0.16); P('kneeL', 0.48, 0, 0); P('hipR', 0.22, 0, -0.16); P('kneeR', 0.4, 0, 0);
+          P('shoulderL', -1.55, 0, -0.3); P('elbowL', -2.2, 0, 0); P('shoulderR', -1.35, 0, 0.35); P('elbowR', -2.3, 0, 0);
+          dy(-0.08 + 0.035 * fast); break;
+        case 'spear':     // thế thương: chân trước rộng, mũi thương chĩa thấp ra trước
+          P('hips', 0.12, -0.55, 0); P('neck', 0.02, 0.5, 0);
+          P('hipL', -0.6, 0, 0.18); P('kneeL', 0.62, 0, 0); P('hipR', 0.38, 0, -0.18); P('kneeR', 0.3, 0, 0);
+          P('shoulderR', -0.25 + 0.05 * br, 0, -0.25); P('elbowR', -1.1, 0, 0); P('gripR', -1.5, 0, 0); dy(-0.08 - 0.012 * br); break;
+      }
     }
     // ---------- tư thế nhảy / rơi và leo vách (trộn đè lên chuyển động thủ tục) ----------
     const mixR = (bone, x, y, z, w) => { const r = bone.rotation; r.set(r.x + (x - r.x) * w, r.y + (y - r.y) * w, r.z + (z - r.z) * w); };

@@ -104,6 +104,27 @@ export function rigOptsOf(L: Look): RigOpts {
   return { opts, colors, stance: cls === "unarmed" || cls === "monk" ? null : cls, cls, scale, shield: L.off === "shield" };
 }
 
+/** Dáng đứng chờ theo vai trò + vũ khí (xem idlePose trong hd2d/charrig.js). */
+function idleKind(role: string | undefined, cls: string, shield: boolean, id?: string): string {
+  if (id === "du_ca") return "bard";
+  if (cls === "monk" || cls === "unarmed") return role === "support" ? "support" : role === "mage" ? "mage" : "brawler";
+  if (role === "tank" || shield) return shield ? "tank" : cls === "sword2h" ? "heavy" : "warrior";
+  if (role === "assassin") return "assassin";
+  if (cls === "bow") return "archer";
+  if (cls === "xbow") return "gunner";
+  if (cls === "staff") return "mage";
+  if (cls === "wand") return "caster";
+  if (cls === "spear") return "spear";
+  if (cls === "sword2h") return "heavy";
+  if (role === "support") return "support";
+  return "warrior";
+}
+/** Động tác vặt có sẵn trong anims.js cho từng kiểu đứng. */
+const FIDGET: Record<string, string[]> = {
+  warrior: ["gesture", "stretch"], heavy: ["stretch"], tank: ["gesture"], assassin: ["gesture"], archer: ["gesture", "stretch"],
+  gunner: ["gesture"], mage: ["spell", "gesture"], caster: ["spell"], support: ["gesture"], bard: ["cheer"], brawler: ["gesture", "stretch"], spear: ["gesture"],
+};
+
 // ------------------------------------------------------------ một nhân vật trên sân
 export interface ActorState { x: number; y: number; z: number; yaw: number; camYaw: number; moving: boolean }
 
@@ -126,7 +147,11 @@ export class Actor {
   private lastPos = new THREE.Vector3();
   private blob: THREE.Mesh;
 
-  constructor(private scene: THREE.Scene, camera: THREE.Camera, look: Look, props: Any) {
+  /** Kiểu dáng đứng chờ (charrig idlePose) + nhịp lệch riêng từng tướng để không đồng loạt. */
+  private pose = "warrior";
+  private seed = Math.random() * 100;
+  private fidgetT = 4 + Math.random() * 6;
+  constructor(private scene: THREE.Scene, camera: THREE.Camera, look: Look, props: Any, info?: { role?: string; id?: string }) {
     const bk = BEAST_OF[look.body];
     scene.add(this.group);
     // bóng giả dưới chân (không dùng shadow map)
@@ -146,6 +171,7 @@ export class Actor {
     this.rig.setAppearance(this.ro.opts);
     this.rig.setColors(this.ro.colors);
     this.scale = this.ro.scale;
+    this.pose = idleKind(info?.role, this.ro.cls, this.ro.shield, info?.id);
     const d = this.rig.dims;
     this.height = (d.hipsY + d.torsoH + d.headR * 2.1) * this.scale;
   }
@@ -195,9 +221,19 @@ export class Actor {
     this.rig.root.scale.setScalar(this.scale * this.starK);
     this.rig.update(dt, {
       position: pos, yaw: s.yaw, camYaw: s.camYaw, moving: s.moving && !this.dead && !this.stunned, run: s.moving, speed: s.moving ? 3.4 : 0,
+      idlePose: this.dead ? null : this.pose, idleSeed: this.seed,
       lean: this.dead ? 0 : LEAN, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
     });
     if (this.dead) { this.deadT += dt; if (this.deadT > 1.1) this.setFade(Math.max(0, 1 - (this.deadT - 1.1) * 1.4)); }
+    // thỉnh thoảng một động tác vặt khi đứng chờ lâu (vươn vai, ra hiệu, xoay vũ khí) — đánh / bị đánh thì đếm lại
+    if (!this.dead && !s.moving && !this.stunned && !this.rig.action) {
+      this.fidgetT -= dt;
+      if (this.fidgetT <= 0) {
+        this.fidgetT = 7 + Math.random() * 9;
+        const pick = FIDGET[this.pose] ?? ["gesture"];
+        this.rig.play(pick[Math.floor(Math.random() * pick.length)], { speed: 0.9 + Math.random() * 0.2 });
+      }
+    } else if (this.rig.action) this.fidgetT = Math.max(this.fidgetT, 3);
   }
   private deadT = 0;
 

@@ -275,7 +275,7 @@ export class TacticsView {
     if (s && s.unitId === unitId) { if (s.star !== star) { s.star = star; s.actor.setStar(star); this.fillHud(s, enemy); this.setAura(s); } return s; }
     if (s) this.drop(key);
     const u = arenaUnit(unitId)!;
-    const actor = new Actor(this.scene, this.camera, u.look, this.props);
+    const actor = new Actor(this.scene, this.camera, u.look, this.props, { role: u.role, id: u.id });
     const hud = document.createElement("div");
     hud.className = `tf-uhud ${enemy ? "foe" : "ally"}`;
     this.hudLayer.append(hud);
@@ -389,7 +389,7 @@ export class TacticsView {
     }
     this.pRT?.dispose();
     this.pRT = new THREE.WebGLRenderTarget(W, H);
-    const a = new Actor(this.pScene, this.pCam!, u.look, this.props);
+    const a = new Actor(this.pScene, this.pCam!, u.look, this.props, { role: u.role, id: u.id });
     const ht = a.height;
     const cam = this.pCam!;
     // thẻ cửa hàng: lấy từ ngực lên, đầu nằm ở 1/3 trên của khung (chừa chỗ tên ở đáy thẻ)
