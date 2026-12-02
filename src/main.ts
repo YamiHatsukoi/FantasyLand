@@ -35,12 +35,11 @@ function showLogin(err = "") {
 /** After login: pick FantasyLand or Adventure (same account, separate saves). */
 function showHub(s: Session) {
   app.session = s;
-  // only some accounts play Adventure: everyone else goes straight into FantasyLand as before
-  if (!canAdventure(s)) { void startSession(s); return; }
   closeAllModals();
   app.show((root) => mountHub(root, s, {
     fantasy: () => void startSession(s),
     adventure: () => void goAdventure(s),
+    tactics: () => void goTactics(s),
     logout: async () => { await logout(s); location.reload(); },
   }));
 }
@@ -54,6 +53,18 @@ async function goAdventure(s: Session) {
       leave: () => showHub(s),
       expired: () => { clearSession(); showLogin("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."); },
     }));
+  } catch (e) {
+    toast(errorText(e), "bad", 5000);
+    showHub(s);
+  }
+}
+
+/** Tactics Fantasy: đấu trường chiến thuật 3D (mọi tài khoản; rank lưu trên máy). */
+async function goTactics(s: Session) {
+  app.root.replaceChildren(h("div", { class: "screen login" }, h("p", { class: "note" }, "Đang mở Tactics Fantasy…")));
+  try {
+    const m = await import("./tactics/screen");
+    app.show((root) => m.mountTactics(root, s, { leave: () => showHub(s) }));
   } catch (e) {
     toast(errorText(e), "bad", 5000);
     showHub(s);

@@ -1,4 +1,4 @@
-/** Game picker shown after login: FantasyLand or Adventure, as two game cartridges. */
+/** Game picker shown after login: FantasyLand, Adventure or Tactics Fantasy, as game cartridges. */
 import type { Screen } from "../app";
 import { playMusic } from "../audio/music";
 import type { Session } from "../net/api";
@@ -8,18 +8,19 @@ import { h } from "../ui/dom";
 export interface HubOpts {
   fantasy: () => void;
   adventure: () => void;
+  tactics: () => void;
   logout: () => void;
 }
 
 /** A tiny pixel diorama for a card: sky, hills, ground and the heroes standing on it. */
-function diorama(kind: "fantasy" | "adventure", heroes: string[]) {
+function diorama(kind: "fantasy" | "adventure" | "tactics", heroes: string[]) {
   const W = 128, H = 64;
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   c.className = "hub-dio";
   const g = c.getContext("2d")!;
   g.imageSmoothingEnabled = false;
-  const day = kind === "fantasy";
+  const day = kind !== "adventure";
   const sky = g.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, day ? "#2c4f86" : "#140c24");
   sky.addColorStop(0.7, day ? "#9ac6d8" : "#6a3348");
@@ -46,8 +47,15 @@ function diorama(kind: "fantasy" | "adventure", heroes: string[]) {
     g.fillStyle = "#5a3a22"; g.fillRect(92, 49, 10, 2); g.fillStyle = "#ffb84a"; g.fillRect(95, 44, 4, 5); g.fillStyle = "#fff1a0"; g.fillRect(96, 46, 2, 3);
     g.fillStyle = "rgba(255,160,70,.18)"; g.fillRect(84, 38, 26, 16);
   }
+  if (kind === "tactics") { // bàn cờ lục giác trên nền cỏ
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 7; col++) {
+      const x = 14 + col * 15 + (row & 1 ? 7 : 0), y = 47 + row * 5;
+      g.fillStyle = row < 1 ? "#a2aec8" : "#dcccaa"; g.fillRect(x, y, 13, 4);
+      g.fillStyle = row < 1 ? "#76809c" : "#957f60"; g.fillRect(x, y + 4, 13, 1);
+    }
+  }
   heroes.forEach((id, i) => {
-    try { g.drawImage(personCanvas(id, undefined, 0, 0), (day ? 20 : 52) + i * 20, 20); } catch { /* art not ready */ }
+    try { g.drawImage(personCanvas(id, undefined, 0, 0), (kind === "tactics" ? 16 + i * 34 : (day ? 20 : 52) + i * 20), kind === "tactics" ? 16 + (i % 2) * 4 : 20); } catch { /* art not ready */ }
   });
   return c;
 }
@@ -64,7 +72,7 @@ export function mountHub(root: HTMLElement, s: Session, o: HubOpts): Screen {
     try { localStorage.setItem("fl.lastGame", id); } catch { /* ignore */ }
     f();
   };
-  const card = (id: "fantasy" | "adventure", title: string, sub: string, text: string, heroes: string[], f: () => void) =>
+  const card = (id: "fantasy" | "adventure" | "tactics", title: string, sub: string, text: string, heroes: string[], f: () => void) =>
     h("button", { class: `hub-card ${id} ${last === id ? "last" : ""}`, type: "button", onclick: go(id, f) },
       h("div", { class: "hub-art" }, diorama(id, heroes)),
       h("div", { class: "hub-info" },
@@ -83,7 +91,9 @@ export function mountHub(root: HTMLElement, s: Session, o: HubOpts): Screen {
       card("fantasy", "FantasyLand", "Vực Sâu Bách Tầng", "Xây Thánh Địa, khám phá 100 tầng vực sâu, chiến đấu theo đội.",
         ["hero_warrior", "hero_mage", "lyra"], o.fantasy),
       canAdventure(s) ? card("adventure", "Adventure", "Lone Wolf", "Phiêu lưu theo sách: chọn đường, đi trên bản đồ, chiến đấu theo lượt.",
-        ["hero_ranger"], o.adventure) : null),
+        ["hero_ranger"], o.adventure) : null,
+      card("tactics", "Tactics Fantasy", "Đấu trường chiến thuật", "60 tướng, 8 người, xếp đội hình 3D rồi để tướng tự đánh. Ghép sao, ghép đồ, chọn Lõi, leo rank.",
+        ["hero_warrior", "hero_mage", "hero_ranger"], o.tactics)),
     h("button", { class: "hub-logout", type: "button", onclick: o.logout }, "Đăng xuất"));
   root.append(el);
   return { destroy: () => el.remove() };
