@@ -25,7 +25,11 @@ import { arenaItemURL } from "../itemIcons";
 export const HEX = 2.7;
 const ROW_H = HEX * 0.866;
 export const BENCH_N = 9;
-const BENCH_Z = (ROWS - 1 - 3.5) * ROW_H + HEX * 1.38;
+/** Bàn cờ rộng 7,5 ô; hàng chờ chia đều 9 ô trên đúng bề ngang đó, nằm sát mép dưới bàn cờ (như TFT). */
+export const BOARD_W = (COLS + 0.5) * HEX;
+export const BOARD_HALF_D = ((ROWS - 1) / 2) * ROW_H + HEX / Math.sqrt(3);
+export const BENCH_SP = BOARD_W / BENCH_N;
+const BENCH_Z = BOARD_HALF_D + 0.45 + BENCH_SP * 0.5;
 const INTRO = 1.0;
 
 export const COST_COL = ["", "#9aa4b0", "#3fbf6a", "#4a9aff", "#c060ff", "#ffb020"];
@@ -47,7 +51,7 @@ export function hexPos(x: number, y: number): THREE.Vector3 {
   return new THREE.Vector3((x + (y & 1 ? 0.5 : 0) - (COLS - 0.5) / 2) * HEX, 0, (y - (ROWS - 1) / 2) * ROW_H);
 }
 export function benchPos(i: number, enemy = false): THREE.Vector3 {
-  return new THREE.Vector3((i - (BENCH_N - 1) / 2) * HEX * 0.98, 0, enemy ? -BENCH_Z : BENCH_Z);
+  return new THREE.Vector3((i - (BENCH_N - 1) / 2) * BENCH_SP, 0, enemy ? -BENCH_Z : BENCH_Z);
 }
 
 const rnd = Math.random;
@@ -121,7 +125,7 @@ export class TacticsView {
   // ------------------------------------------------------------ thế giới
   private buildWorld() {
     this.forest = window.HD2DTrees.create(THREE, { scene: this.scene, uTime: this.uTime });
-    this.arena = buildArena(this.scene, { hex: HEX, cols: COLS, rows: ROWS, half: HALF, benchN: BENCH_N, pos: hexPos, benchPos, forest: this.forest });
+    this.arena = buildArena(this.scene, { hex: HEX, cols: COLS, rows: ROWS, half: HALF, benchN: BENCH_N, pos: hexPos, benchPos, forest: this.forest, boardW: BOARD_W, boardHalfD: BOARD_HALF_D, benchZ: BENCH_Z, benchSp: BENCH_SP });
     this.flickers = this.arena.flickers;
     this.waves = this.arena.waves;
     for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) this.tiles.push({ x, y, p: hexPos(x, y) });
@@ -168,7 +172,7 @@ export class TacticsView {
     // đủ chỗ cho bàn cờ + hai hàng chờ: chiều ngang ~14 đv, chiều dọc ~19 đv
     const vfov = (this.camera.fov * Math.PI) / 180;
     const k = availH / this.h; // phần chiều cao còn trống
-    const needW = (COLS + 0.6) * HEX, needH = ROWS * ROW_H + HEX * 3.6;
+    const needW = BOARD_W + HEX * 0.5, needH = BENCH_Z * 2 + BENCH_SP;
     const dW = needW / 2 / (Math.tan(vfov / 2) * (this.w / this.h));
     const dH = needH / 2 / (Math.tan(vfov / 2) * k);
     const dist = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
@@ -201,7 +205,7 @@ export class TacticsView {
   benchAt(px: number, py: number): number {
     const g = this.ground(px, py);
     if (!g) return -1;
-    for (let i = 0; i < BENCH_N; i++) { const b = benchPos(i); if (Math.abs(g.x - b.x) < HEX * 0.5 && Math.abs(g.z - b.z) < HEX * 0.62) return i; }
+    for (let i = 0; i < BENCH_N; i++) { const b = benchPos(i); if (Math.abs(g.x - b.x) < BENCH_SP * 0.5 && Math.abs(g.z - b.z) < BENCH_SP * 0.75) return i; }
     return -1;
   }
   /** Toạ độ màn hình của một điểm thế giới. */

@@ -32,89 +32,77 @@ function toTex(c: HTMLCanvasElement, repeat = 1): THREE.CanvasTexture {
 }
 
 /**
- * Mặt sân: phiến đá cát xếp so le (mỗi phiến có mép sáng trên-trái, mép tối dưới-phải, khe vữa),
- * rêu ở mép và khe, vết nứt, hoa văn mặt trời khảm giữa sân, mòn sáng ở lối đi giữa.
- * `units` = cạnh vùng phủ (đv), 32 px mỗi đv.
+ * Mặt bàn cờ kiểu TFT: phiến đá lớn xếp thẳng hàng, màu dịu (để tướng nổi bật), khe mảnh; viền khảm
+ * chạy quanh mép bàn, vạch đôi chia hai nửa sân, hoa văn la bàn mờ giữa sân. 32 px / đv.
  */
-function courtyardTex(units: number): THREE.CanvasTexture {
-  const P = 32, S = units * P;
+function boardTex(wU: number, dU: number): THREE.CanvasTexture {
+  const P = 32, W = Math.round(wU * P), H = Math.round(dU * P);
   const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
-  // hai loại đá: xám rêu (mát) và đá cát (ấm); mỗi loại 4 sắc độ + vữa
-  const cool = ["#d8d4c4", "#bcb6a2", "#9c9682", "#787260"];
-  const warm = ["#e6d6b4", "#cdb890", "#ad9670", "#86704e"];
-  const grout = "#3c3628", groutHi = "#57503e";
-  g.fillStyle = grout; g.fillRect(0, 0, S, S);
-  seed = 21;
-  const cx = S / 2, cy = S / 2;
-  const stoneAt = (x: number, y: number, w: number, h: number, big: boolean) => {
-    const pal = rnd() < (big ? 0.35 : 0.55) ? cool : warm;
-    const lift = rnd() < 0.15 ? 1 : 0; // vài viên sáng / tối khác hẳn cho đỡ đều
-    const base = pal[Math.min(3, 1 + lift - (rnd() < 0.12 ? 1 : 0) + (rnd() < 0.2 ? 1 : 0))];
-    g.fillStyle = base; g.fillRect(x + 1, y + 1, w - 2, h - 2);
-    for (let i = 0; i < (w * h) / 22; i++) { g.fillStyle = pal[Math.floor(rnd() * 4)]; g.fillRect(x + 2 + Math.floor(rnd() * (w - 4)), y + 2 + Math.floor(rnd() * (h - 4)), 1, 1); }
-    // khối nổi: mép sáng trên-trái, mép tối + bóng khe dưới-phải
-    g.fillStyle = pal[0]; g.fillRect(x + 1, y + 1, w - 3, 1); g.fillRect(x + 1, y + 1, 1, h - 3);
-    g.fillStyle = pal[3]; g.fillRect(x + 2, y + h - 2, w - 3, 1); g.fillRect(x + w - 2, y + 2, 1, h - 3);
-    g.fillStyle = groutHi; g.fillRect(x + 1, y + h - 1, w - 1, 1);
-    // bo góc
-    g.fillStyle = grout; g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x + w - 2, y + 1, 1, 1); g.fillRect(x + 1, y + h - 2, 1, 1); g.fillRect(x + w - 2, y + h - 2, 1, 1);
-    if (rnd() < 0.08) { g.fillStyle = pal[3]; let px = x + 3 + Math.floor(rnd() * (w - 6)); for (let k = 2; k < h - 2; k++) { g.fillRect(px, y + k, 1, 1); if (rnd() < 0.35) px += rnd() < 0.5 ? -1 : 1; } }
-  };
-  // sân trong: đá nhỏ xếp so le; dải ngoài (cách tâm > 0,40 S): phiến lớn
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const pal = ["#e2d7bd", "#d6caae", "#cbbd9f", "#bfb093"];
+  const grout = "#9a8c70", groutLo = "#867a60";
+  g.fillStyle = grout; g.fillRect(0, 0, W, H);
+  seed = 41;
   let y = 0;
-  while (y < S) {
-    const h = 14 + Math.floor(rnd() * 3) * 4;
-    let x = -Math.floor(rnd() * 24);
-    while (x < S) {
-      const far = Math.max(Math.abs(x - cx), Math.abs(y - cy)) > S * 0.41;
-      const w = far ? 40 + Math.floor(rnd() * 4) * 8 : 16 + Math.floor(rnd() * 5) * 4;
-      stoneAt(x, y, w, h, far);
+  while (y < H) {
+    const h = 44 + Math.floor(rnd() * 3) * 6;
+    let x = -Math.floor(rnd() * 48);
+    while (x < W) {
+      const w = 60 + Math.floor(rnd() * 4) * 12;
+      const base = pal[Math.floor(rnd() * pal.length)];
+      g.fillStyle = base; g.fillRect(x + 1, y + 1, w - 2, h - 2);
+      for (let i = 0; i < (w * h) / 60; i++) { g.fillStyle = pal[Math.floor(rnd() * 4)]; g.fillRect(x + 2 + Math.floor(rnd() * (w - 4)), y + 2 + Math.floor(rnd() * (h - 4)), 1, 1); }
+      g.fillStyle = "#ece3cc"; g.fillRect(x + 1, y + 1, w - 2, 1);
+      g.fillStyle = groutLo; g.fillRect(x + 1, y + h - 1, w - 1, 1);
       x += w;
     }
     y += h;
   }
-  // bóng mờ toả từ mép vào (sân lõm nhẹ), giữa sáng mòn
-  const grad = g.createRadialGradient(cx, cy, S * 0.05, cx, cy, S * 0.55);
-  grad.addColorStop(0, "rgba(255,246,220,0.08)"); grad.addColorStop(0.65, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(30,24,10,0.35)");
-  g.fillStyle = grad; g.fillRect(0, 0, S, S);
-  // rêu bò theo khe ở mép sân + vài mảng trong sân
-  const moss = ["#9cc462", "#78a64a", "#567e36", "#3e5e28"];
-  for (let i = 0; i < 110; i++) {
-    const inner = i > 85;
-    const a = rnd() * Math.PI * 2, rr = inner ? S * (0.12 + rnd() * 0.25) : S * (0.38 + rnd() * 0.12);
-    const mx = cx + Math.cos(a) * rr, my = cy + Math.sin(a) * rr, rad = inner ? 4 + rnd() * 8 : 8 + rnd() * 22;
-    for (let k = 0; k < rad * 7; k++) {
-      const q = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * rad;
-      const X = Math.round(mx + Math.cos(q) * d), Y = Math.round(my + Math.sin(q) * d);
-      // rêu mọc ưu tiên trong khe (điểm ảnh màu vữa) → nhìn như mọc giữa các viên
-      const px = g.getImageData(X, Y, 1, 1).data;
-      if (px[0] > 90 && rnd() < 0.7) continue;
-      g.fillStyle = moss[Math.floor(rnd() * 4)]; g.fillRect(X, Y, 1, 1);
-    }
+  // viền khảm quanh mép bàn: dải tối + chỉ vàng
+  const band = 10;
+  g.fillStyle = "#7a6a50"; g.fillRect(0, 0, W, band); g.fillRect(0, H - band, W, band); g.fillRect(0, 0, band, H); g.fillRect(W - band, 0, band, H);
+  g.fillStyle = "#d8b468"; g.fillRect(band, band, W - 2 * band, 2); g.fillRect(band, H - band - 2, W - 2 * band, 2); g.fillRect(band, band, 2, H - 2 * band); g.fillRect(W - band - 2, band, 2, H - 2 * band);
+  for (let x = band + 12; x < W - band; x += 24) { g.fillStyle = "#c8a458"; g.fillRect(x, 3, 4, 4); g.fillRect(x, H - 7, 4, 4); }
+  // vạch đôi chia hai nửa sân
+  g.fillStyle = "#a8946c"; g.fillRect(band, H / 2 - 4, W - 2 * band, 2); g.fillRect(band, H / 2 + 2, W - 2 * band, 2);
+  // la bàn mờ giữa sân
+  const cx = W / 2, cy = H / 2, R = P * 2.2;
+  for (let a = 0; a < Math.PI * 2; a += 0.004) for (const [r, col] of [[R, "#a8946c"], [R - 3, "#d8c08a"], [R * 0.55, "#a8946c"]] as [number, string][]) { g.fillStyle = col; g.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), 1, 1); }
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + Math.PI / 8, L = k % 2 ? R * 0.8 : R * 1.25;
+    for (let d = 0; d < L; d += 0.5) { const w = (k % 2 ? 3 : 5) * (1 - d / L); for (let o = -w; o <= w; o += 0.5) { g.fillStyle = o < 0 ? "#e8d098" : "#b89860"; g.fillRect(Math.round(cx + Math.cos(a) * d - Math.sin(a) * o), Math.round(cy + Math.sin(a) * d + Math.cos(a) * o), 1, 1); } }
   }
-  // lá rơi và cánh hoa (vài chấm 2 điểm ảnh)
-  const leaves = ["#d89a3a", "#c0602a", "#e8c050", "#f4b8cc", "#ffffff"];
-  for (let i = 0; i < 160; i++) { const X = Math.floor(rnd() * S), Y = Math.floor(rnd() * S); const col = leaves[Math.floor(rnd() * leaves.length)]; g.fillStyle = col; g.fillRect(X, Y, 2, 1); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(X, Y + 1, 2, 1); }
-  // hoa văn mặt trời khảm giữa sân (đá vàng, viền đồng)
-  const R = P * 3.4;
-  const dot = (x: number, yy: number, col: string) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(yy), 1, 1); };
-  for (let d = 0; d < R * 1.02; d += 0.5) for (let a = 0; a < Math.PI * 2; a += 0.45 / Math.max(2, d)) {
-    const x = cx + Math.cos(a) * d, yy = cy + Math.sin(a) * d;
-    if (d > R * 0.96) dot(x, yy, "#5a4220");
-    else if (d > R * 0.9) dot(x, yy, "#c89848");
-    else if (d > R * 0.62 && d < R * 0.66) dot(x, yy, "#5a4220");
-    else if (d < R * 0.5) dot(x, yy, d > R * 0.46 ? "#5a4220" : d < R * 0.16 ? "#fff0b0" : ((Math.floor(a * 6 / Math.PI) + Math.floor(d / 7)) % 2 ? "#e6be6a" : "#c89a4a"));
+  // tối nhẹ về phía mép
+  const grad = g.createRadialGradient(cx, cy, Math.min(W, H) * 0.2, cx, cy, Math.max(W, H) * 0.62);
+  grad.addColorStop(0, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(40,30,10,0.22)");
+  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  const t = toTex(c);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+/** Gờ gỗ hàng chờ: 9 ô lõm, viền gỗ tối, vân gỗ. */
+function benchTex(n: number, slotPx: number): THREE.CanvasTexture {
+  const W = n * slotPx, H = slotPx;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  const wood = ["#b8855a", "#a07048", "#865a38", "#6a4428", "#4a2e1a"];
+  g.fillStyle = wood[3]; g.fillRect(0, 0, W, H);
+  seed = 17;
+  for (let i = 0; i < n; i++) {
+    const x = i * slotPx;
+    g.fillStyle = wood[1]; g.fillRect(x + 4, 4, slotPx - 8, H - 8);
+    for (let yy = 6; yy < H - 6; yy += 5) { g.fillStyle = wood[2]; g.fillRect(x + 6, yy, slotPx - 12, 1); }
+    for (let k = 0; k < 30; k++) { g.fillStyle = wood[Math.floor(rnd() * 3)]; g.fillRect(x + 6 + Math.floor(rnd() * (slotPx - 12)), 6 + Math.floor(rnd() * (H - 12)), 3, 1); }
+    g.fillStyle = wood[0]; g.fillRect(x + 4, 4, slotPx - 8, 2); g.fillRect(x + 4, 4, 2, H - 8);
+    g.fillStyle = wood[4]; g.fillRect(x + 4, H - 6, slotPx - 8, 2); g.fillRect(x + slotPx - 6, 4, 2, H - 8);
+    g.fillStyle = "#c8a458"; g.fillRect(x + 1, 1, 3, 3); g.fillRect(x + slotPx - 4, 1, 3, 3); g.fillRect(x + 1, H - 4, 3, 3); g.fillRect(x + slotPx - 4, H - 4, 3, 3);
   }
-  for (let k = 0; k < 16; k++) { // tia khảm
-    const a = (k / 16) * Math.PI * 2, long = k % 2 === 0;
-    for (let d = R * 0.66; d < (long ? R * 0.9 : R * 0.8); d += 0.5) {
-      const w = Math.max(1, (long ? 5 : 3) * (1 - (d - R * 0.66) / (R * 0.3)));
-      for (let o = -w; o <= w; o += 0.5) dot(cx + Math.cos(a) * d - Math.sin(a) * o, cy + Math.sin(a) * d + Math.cos(a) * o, Math.abs(o) > w - 1 ? "#5a4220" : o < 0 ? "#f4d890" : "#c89a4a");
-    }
-  }
-  return toTex(c);
+  const t = toTex(c);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
 }
 
 /** Cỏ có hoa (32 px / đv, lặp). */
@@ -224,7 +212,7 @@ function hexGrid(pos: (x: number, y: number) => THREE.Vector3, cols: number, row
 /**
  * Dựng cả sân. `pos` = tâm ô (x, y), `benchPos` = tâm ô hàng chờ; `forest` = bộ cây HD-2D.
  */
-export function buildArena(scene: THREE.Scene, o: { hex: number; cols: number; rows: number; half: number; benchN: number; pos: (x: number, y: number) => THREE.Vector3; benchPos: (i: number, enemy?: boolean) => THREE.Vector3; forest: any }): ArenaHandles {
+export function buildArena(scene: THREE.Scene, o: { hex: number; cols: number; rows: number; half: number; benchN: number; pos: (x: number, y: number) => THREE.Vector3; benchPos: (i: number, enemy?: boolean) => THREE.Vector3; forest: any; boardW: number; boardHalfD: number; benchZ: number; benchSp: number }): ArenaHandles {
   const flickers: THREE.Object3D[] = [], waves: THREE.Object3D[] = [];
   const glow = glowTex();
   scene.background = new THREE.Color("#9cc8ec");
@@ -241,66 +229,62 @@ export function buildArena(scene: THREE.Scene, o: { hex: number; cols: number; r
   scene.add(sun, sun.target);
   sun.userData.isSun = true;
   // nền cỏ rộng
-  const R = 16; // bán kính bệ (đv): texture 1024 px phủ 32 đv = 32 px/đv
   const grassT = grassTex(); grassT.repeat.set(70, 70);
   const ground = new THREE.Mesh(new THREE.CircleGeometry(70, 48), new THREE.MeshStandardMaterial({ map: grassT, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.62; ground.receiveShadow = true;
   scene.add(ground);
-  // bệ bát giác: mặt sân đá + tường gạch
-  const wallT = wallTex(); wallT.repeat.set(24, 1);
-  const top = new THREE.MeshStandardMaterial({ map: courtyardTex(R * 2), roughness: 0.92 });
-  const plat = new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.3, 0.6, 8, 1), [new THREE.MeshStandardMaterial({ map: wallT, roughness: 1 }), top, top]);
-  plat.rotation.y = Math.PI / 8;
-  plat.position.y = -0.3;
-  plat.receiveShadow = true;
-  // mặt sân xoay theo bệ: bù lại để hoa văn thẳng với sân
-  top.map!.center.set(0.5, 0.5); top.map!.rotation = -Math.PI / 8;
+  // bệ chữ nhật (như TFT): bàn cờ ở giữa, hàng chờ hai đầu, lề đá quanh
+  const BW = o.boardW, BD = o.boardHalfD * 2;
+  const PW = BW + 3.6, PD = (o.benchZ + o.benchSp * 0.5 + 1.4) * 2;
+  const wallT = wallTex(); wallT.repeat.set(PW / 2, 1);
+  const marginT = wallTex(); marginT.repeat.set(PW / 2, PD / 1);
+  const marginM = new THREE.MeshStandardMaterial({ map: marginT, color: "#c8bca8", roughness: 1 });
+  const wallM = new THREE.MeshStandardMaterial({ map: wallT, roughness: 1 });
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(PW, 0.62, PD), [wallM, wallM, marginM, marginM, wallM, wallM]);
+  plat.position.y = -0.31; plat.receiveShadow = true;
   scene.add(plat);
-  // gờ viền đá quanh mép bệ
-  const fireMat = new THREE.SpriteMaterial({ map: glow, color: "#ffb860", blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 });
-  const rimM = new THREE.MeshStandardMaterial({ color: "#a89878", roughness: 1, flatShading: true });
+  // mặt bàn cờ
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(BW, BD), new THREE.MeshStandardMaterial({ map: boardTex(BW, BD), roughness: 0.9 }));
+  board.rotation.x = -Math.PI / 2; board.position.y = 0.012; board.receiveShadow = true;
+  scene.add(board);
+  // gờ khung quanh bàn cờ
+  const rimM = new THREE.MeshStandardMaterial({ color: "#b8a888", roughness: 1, flatShading: true });
   const rims: THREE.BufferGeometry[] = [];
-  const lanterns = { light: [] as THREE.BufferGeometry[], dark: [] as THREE.BufferGeometry[], lit: [] as THREE.BufferGeometry[] };
-  for (let i = 0; i < 8; i++) {
-    const a0 = (i / 8) * Math.PI * 2 + Math.PI / 8, a1 = a0 + Math.PI / 4;
-    const p0 = new THREE.Vector3(Math.cos(a0) * R, 0, Math.sin(a0) * R), p1 = new THREE.Vector3(Math.cos(a1) * R, 0, Math.sin(a1) * R);
-    const len = p0.distanceTo(p1);
-    const rim = new THREE.BoxGeometry(len, 0.18, 0.5);
-    rim.rotateY(-Math.atan2(p1.z - p0.z, p1.x - p0.x));
-    const mid = p0.clone().lerp(p1, 0.5);
-    rim.translate(mid.x, 0.06, mid.z);
-    rims.push(rim);
-    // đèn lồng đá ở góc (trừ hai góc sát camera để không che)
-    const corner = new THREE.Vector3(Math.cos(a0) * (R + 0.6), 0, Math.sin(a0) * (R + 0.6));
-    if (corner.z < R * 0.6) {
-      const at = corner.clone().setY(-0.05);
-      const L = lanternGeos(at, 1.3);
-      lanterns.light.push(...L.light); lanterns.dark.push(...L.dark); lanterns.lit.push(...L.lit);
-      const fire = new THREE.Sprite(fireMat);
-      fire.position.copy(at).setY(1.47 * 1.3); fire.scale.setScalar(2);
-      scene.add(fire); flickers.push(fire);
-    }
+  const frame = (w: number, d: number, x: number, z: number) => { const r = new THREE.BoxGeometry(w, 0.16, d); r.translate(x, 0.06, z); rims.push(r); };
+  frame(BW + 0.7, 0.35, 0, -BD / 2 - 0.17); frame(BW + 0.7, 0.35, 0, BD / 2 + 0.17);
+  frame(0.35, BD, -BW / 2 - 0.17, 0); frame(0.35, BD, BW / 2 + 0.17, 0);
+  // gờ gỗ hàng chờ, hai đầu
+  const benchM = new THREE.MeshStandardMaterial({ map: benchTex(o.benchN, 64), roughness: 0.95 });
+  for (const sgn of [1, -1]) {
+    const bench = new THREE.Mesh(new THREE.PlaneGeometry(BW, o.benchSp), benchM);
+    bench.rotation.x = -Math.PI / 2; bench.position.set(0, 0.012, sgn * o.benchZ);
+    if (sgn < 0) bench.rotation.z = Math.PI;
+    bench.receiveShadow = true;
+    scene.add(bench);
+    frame(BW + 0.7, 0.28, 0, sgn * (o.benchZ + o.benchSp / 2 + 0.14));
   }
   scene.add(merged(rims, rimM));
+  // đèn lồng đá ở bốn góc bệ (góc trước đẩy ra ngoài để không che hàng chờ)
+  const fireMat = new THREE.SpriteMaterial({ map: glow, color: "#ffb860", blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 });
+  const lanterns = { light: [] as THREE.BufferGeometry[], dark: [] as THREE.BufferGeometry[], lit: [] as THREE.BufferGeometry[] };
+  for (const [x, z] of [[-PW / 2 - 0.9, -PD / 2 + 1], [PW / 2 + 0.9, -PD / 2 + 1], [-PW / 2 - 1.4, PD / 2 - 3], [PW / 2 + 1.4, PD / 2 - 3]]) {
+    const at = new THREE.Vector3(x, -0.62, z);
+    const L = lanternGeos(at, 1.5);
+    lanterns.light.push(...L.light); lanterns.dark.push(...L.dark); lanterns.lit.push(...L.lit);
+    const fire = new THREE.Sprite(fireMat);
+    fire.position.copy(at).setY(at.y + 1.47 * 1.5); fire.scale.setScalar(2.2);
+    scene.add(fire); flickers.push(fire);
+  }
   scene.add(merged(lanterns.light, new THREE.MeshStandardMaterial({ color: "#b8b0a0", roughness: 0.95, flatShading: true })));
   scene.add(merged(lanterns.dark, new THREE.MeshStandardMaterial({ color: "#7a7468", roughness: 1, flatShading: true })));
   scene.add(merged(lanterns.lit, new THREE.MeshBasicMaterial({ color: "#ffd890", side: THREE.DoubleSide }), false));
-  // bệ hàng chờ: đĩa đá khảm nhẹ
-  const padM = new THREE.MeshStandardMaterial({ color: "#a89878", roughness: 0.95 });
-  const padRim = new THREE.MeshStandardMaterial({ color: "#6a5a42", roughness: 1 });
-  const pads: THREE.BufferGeometry[] = [], rings: THREE.BufferGeometry[] = [];
-  for (const enemy of [false, true]) for (let i = 0; i < o.benchN; i++) {
-    const p = o.benchPos(i, enemy);
-    const pad = new THREE.CylinderGeometry(o.hex * 0.24, o.hex * 0.26, 0.04, 20); pad.translate(p.x, 0.005, p.z); pads.push(pad);
-    const ring = new THREE.TorusGeometry(o.hex * 0.26, 0.03, 4, 24); ring.rotateX(-Math.PI / 2); ring.translate(p.x, 0.02, p.z); rings.push(ring);
-  }
-  scene.add(merged(pads, padM, false), merged(rings, padRim, false));
+  const R = Math.max(PW, PD) / 2;
   // cờ hai bên phía sau
   const poleM = new THREE.MeshStandardMaterial({ color: "#5a4030", roughness: 1 });
-  for (const [x, z, col] of [[-R * 0.78, -R * 0.62, "#b83a3a"], [R * 0.78, -R * 0.62, "#b83a3a"], [-R * 0.98, -R * 0.1, "#3a5ab8"], [R * 0.98, -R * 0.1, "#3a5ab8"]] as [number, number, string][]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 6, 6), poleM); pole.position.set(x, 3, z); pole.castShadow = true;
+  for (const [x, z, col] of [[-PW / 2 - 2.2, -PD / 2 + 4, "#b83a3a"], [PW / 2 + 2.2, -PD / 2 + 4, "#b83a3a"], [-PW / 2 - 2.6, 0, "#3a5ab8"], [PW / 2 + 2.6, 0, "#3a5ab8"]] as [number, number, string][]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 6, 6), poleM); pole.position.set(x, 2.4, z); pole.castShadow = true;
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.4, 4, 1), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 1 }));
-    flag.position.set(x + (x < 0 ? 0.75 : -0.75), 4.6, z); flag.castShadow = true;
+    flag.position.set(x + (x < 0 ? 0.75 : -0.75), 4.0, z); flag.castShadow = true;
     waves.push(flag);
     scene.add(pole, flag);
   }
