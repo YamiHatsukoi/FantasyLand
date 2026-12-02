@@ -5,14 +5,14 @@
  * items and augments plug in here. The engine draws nothing: it keeps state the screen reads
  * and a list of events (attacks, hits, casts, deaths...) the screen turns into effects.
  */
-import { Rng } from "../core/rng";
-import type { Element } from "../combat/types";
+import { Rng } from "../../core/rng";
+import type { Element } from "../../combat/types";
 import { COLS, HALF, ROWS, around, dist, inBoard, key, mirror, neighbors, stepToward, type Hex } from "./hex";
 import { ITEMS, type ItemFx } from "./items";
-import { TRAITS, traitTier } from "./traits";
+import { TRAITS, traitFx, traitTier } from "./traits";
 import { parseWho, type Fx } from "./spells";
 import type { ArenaUnit, Debuff, SpellDef, Star } from "./types";
-import { STAR_MULT, STAR_SPELL, arenaUnit, arenaUnits, spellBase, starBoost } from "./units";
+import { STAR_MULT, STAR_SPELL, arenaUnit, spellBase, starBoost } from "./units";
 
 export const DT = 0.05;
 export const OVERTIME = 30;
@@ -116,7 +116,7 @@ export class ArenaBattle {
     }
     const out: Record<string, number> = {};
     for (const [t, s] of Object.entries(seen)) out[t] = s.size;
-    if (bonus) for (const t of Object.keys(out)) if (TRAITS[t].group !== "unique" && traitTier(t, out[t]) >= 0) out[t] += bonus;
+    if (bonus) for (const t of Object.keys(out)) if (TRAITS[t] && TRAITS[t].group !== "unique" && traitTier(t, out[t]) >= 0) out[t] += bonus;
     return out;
   }
 
@@ -132,7 +132,7 @@ export class ArenaBattle {
   private setupTeam(team: TeamSetup, side: 0 | 1) {
     const counts = ArenaBattle.traitCounts(team.units, team.mods?.traitBonus ?? 0);
     const active: Record<string, number> = {};
-    for (const [t, n] of Object.entries(counts)) { const tier = traitTier(t, n); if (tier >= 0) active[t] = TRAITS[t].vals[tier] * (t === "c_tank" && tier >= 2 ? 1 : 1); }
+    for (const [t, n] of Object.entries(counts)) { const tier = traitTier(t, n); if (tier >= 0) active[traitFx(t)] = TRAITS[t].vals[tier]; }
     this.teamTraits[side] = active;
     for (const p of team.units) {
       const u = arenaUnit(p.unitId);
@@ -179,7 +179,7 @@ export class ArenaBattle {
     if (f.fxs.has("jeweled")) f.critDmg += 0.35;
     // traits this unit carries (with emblems)
     const own = new Set([...u.traits, ...items.map((i) => ITEMS[i]?.trait).filter((t): t is string => !!t)]);
-    for (const t of own) { const tier = traitTier(t, counts[t] ?? 0); if (tier >= 0) f.traits[t] = TRAITS[t].vals[tier]; }
+    for (const t of own) { const tier = traitTier(t, counts[t] ?? 0); if (tier >= 0) f.traits[traitFx(t)] = TRAITS[t].vals[tier]; }
     const tt = f.traits;
     if (tt.o_earth) { f.armor += tt.o_earth; f.mr += tt.o_earth; }
     if (tt.o_wind) f.as *= 1 + tt.o_wind;
@@ -884,12 +884,13 @@ export class ArenaBattle {
         return null;
       }
       case "summon": {
-        const kin = arenaUnits().filter((u) => u.floor === f.unit.floor && u.cost <= (sp.ult ? 2 : 1));
+        const sumUnit = f.unit.summon ? arenaUnit(f.unit.summon) : undefined;
+        const kin = sumUnit ? [sumUnit] : [];
         for (let i = 0; i < e.n! && kin.length; i++) {
           const spot = this.freeNear(f, 3);
           if (!spot) break;
           // ordinary units call weaker kin; a boss's horde comes at its own star
-          const star = (sp.ult ? f.star : Math.max(1, f.star - 1)) as Star;
+          const star = f.star;
           const m = this.addFighter(kin[i % kin.length], star, spot, f.side, [], undefined, {}, true);
           m.atkTimer = 0.5;
           this.events.push({ t: "spawn", uid: m.uid });

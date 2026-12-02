@@ -1,5 +1,5 @@
 /**
- * Arena "Lõi" (augments): picked three times a match (stages 2, 3 and 4), one of three offered,
+ * Tactics Fantasy "Lõi" (augments): picked three times a match (stages 2, 3 and 4), one of three offered,
  * with one reroll. Tiers: silver, gold, prismatic. `fx` is applied by the match (src/arena/match.ts)
  * once when picked, every round, or in battle.
  */
@@ -9,7 +9,7 @@ export type AugFx =
   // once, when picked
   | { k: "gold"; n: number }
   | { k: "items"; n: number; finished?: boolean }
-  | { k: "emblem"; group?: "origin" | "class" | "kind" }
+  | { k: "emblem"; group?: "origin" | "class" }
   | { k: "xp"; n: number }
   | { k: "units"; cost: number; n: number }
   | { k: "boardSize"; n: number }
@@ -51,8 +51,8 @@ export const AUGMENTS: Augment[] = [
   A("treasure", "Kho Báu Vực Sâu", "💰", 2, [{ k: "gold", n: 18 }], "Nhận ngay 18 vàng."),
   A("armory", "Kho Vũ Khí", "⚒️", 2, [{ k: "items", n: 1, finished: true }], "Nhận 1 trang bị hoàn chỉnh ngẫu nhiên."),
   A("double_bag", "Hai Túi Phụ Tùng", "🧰", 2, [{ k: "items", n: 2 }], "Nhận 2 mảnh trang bị."),
-  A("origin_emblem", "Ấn Huyết Thống", "🩸", 2, [{ k: "emblem", group: "origin" }], "Nhận 1 Ấn tộc (nguyên tố) ngẫu nhiên."),
-  A("kind_emblem", "Ấn Bản Năng", "🦴", 2, [{ k: "emblem", group: "kind" }, { k: "gold", n: 3 }], "Nhận 1 Ấn loài ngẫu nhiên và 3 vàng."),
+  A("origin_emblem", "Ấn Huyết Thống", "🩸", 2, [{ k: "emblem", group: "origin" }], "Nhận 1 Ấn tộc ngẫu nhiên."),
+  A("kind_emblem", "Ấn Đồng Môn", "🎓", 2, [{ k: "emblem", group: "class" }, { k: "gold", n: 3 }], "Nhận 1 Ấn hệ ngẫu nhiên và 3 vàng."),
   A("bankers", "Ngân Khố", "🏦", 2, [{ k: "interestCap", n: 3 }], "Tiền lãi tối đa tăng từ 5 lên 8."),
   A("level_up", "Vượt Cấp", "⏫", 2, [{ k: "xp", n: 12 }], "Nhận ngay 12 kinh nghiệm."),
   A("veterans", "Lão Binh", "🎖️", 2, [{ k: "units", cost: 3, n: 2 }], "Nhận 2 tướng 3 vàng ngẫu nhiên."),

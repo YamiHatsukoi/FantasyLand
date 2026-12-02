@@ -1,21 +1,21 @@
 /**
  * Balances the arena spells by simulation: every unit (at ★2) fights alongside two random
  * units of its price against three others, many times; each spell's power factor is nudged
- * towards a 50% win rate, a few rounds over, and the result is written to src/arena/spellTune.ts.
+ * towards a 50% win rate, a few rounds over, and the result is written to src/tactics/engine/spellTune.ts.
  *
  *   npx vite-node scripts/tune-spells.ts [rounds=4] [fights=40]
  */
 import { writeFileSync } from "node:fs";
-import { ArenaBattle, type PlacedUnit } from "../src/arena/combat";
-import { TUNE } from "../src/arena/spellTune";
-import { arenaUnits, resetArenaUnits } from "../src/arena/units";
+import { ArenaBattle, type PlacedUnit } from "../src/tactics/engine/combat";
+import { TUNE } from "../src/tactics/engine/spellTune";
+import { arenaUnits, resetArenaUnits } from "../src/tactics/engine/units";
 import { Rng } from "../src/core/rng";
 
 const rounds = Number(process.argv[2] ?? 4);
 const fights = Number(process.argv[3] ?? 40);
 type U = ReturnType<typeof arenaUnits>[number];
 const place = (u: U, i: number): PlacedUnit => ({ unitId: u.id, star: 2, x: [3, 1, 5][i], y: u.stats.range > 1 ? 7 : 4, items: [] });
-const keyOf = (u: U) => (u.boss ? u.spell.id : u.spell.base);
+const keyOf = (u: U) => u.spell.id;
 
 for (let round = 1; round <= rounds; round++) {
   resetArenaUnits();
@@ -49,7 +49,7 @@ for (let round = 1; round <= rounds; round++) {
 }
 
 const body = Object.entries(TUNE).filter(([, v]) => v !== 1).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `  ${k}: ${v},`).join("\n");
-writeFileSync("src/arena/spellTune.ts", `/**
+writeFileSync("src/tactics/engine/spellTune.ts", `/**
  * Per-spell power factors found by simulation (scripts/tune-spells.ts): each spell's damage,
  * healing and shields are multiplied by its factor so that no spell wins or loses far more
  * often than the others of its price. Regenerate after changing spells.
@@ -58,4 +58,4 @@ export const TUNE: Record<string, number> = {
 ${body}
 };
 `);
-console.log("wrote src/arena/spellTune.ts");
+console.log("wrote src/tactics/engine/spellTune.ts");

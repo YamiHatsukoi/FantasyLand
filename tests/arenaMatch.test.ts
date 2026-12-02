@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import * as M from "../src/arena/match";
-import { arenaUnits } from "../src/arena/units";
-import { ITEMS } from "../src/arena/items";
+import * as M from "../src/tactics/engine/match";
+import { arenaUnits } from "../src/tactics/engine/units";
+import { ITEMS } from "../src/tactics/engine/items";
 
 const us = arenaUnits();
-const deck = () => M.randomDeck(30, (() => { let s = 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })());
+const deck = () => M.fullDeck();
 
 function check(m: M.MatchState) {
   for (const p of m.players) {
@@ -76,10 +76,12 @@ describe("arena match", () => {
     for (let i = 0; i < 3; i++) buyOne();
     expect(p.units.length).toBe(1);
     expect(p.units[0].star).toBe(2);
-    for (let i = 0; i < 24; i++) buyOne();
+    for (let i = 0; i < 6; i++) buyOne();
     expect(p.units.length).toBe(1);
-    expect(p.units[0].star).toBe(4);
-    expect(p.pool[id]).toBe(M.COPIES[1] - 27);
+    expect(p.units[0].star).toBe(3);
+    expect(p.pool[id]).toBe(M.COPIES[1] - 9);
+    // one pool for all eight players, as in TFT
+    expect(m.players[3].pool[id]).toBe(M.COPIES[1] - 9);
     // sell gives the copies back
     M.sell(m, p, p.units[0].uid);
     expect(p.pool[id]).toBe(M.COPIES[1]);
@@ -169,28 +171,16 @@ describe("arena match", () => {
     expect([a.x, a.y]).toEqual([2, 4]);
   });
 
-  it("each match draws 12/11/10/9/8 units by price, topping up when a price is short", () => {
-    const rand = Math.random;
+  it("every match uses all 60 units (13/13/13/12/9) from one shared pool", () => {
     const costs = (d: string[]) => [1, 2, 3, 4, 5].map((c) => d.filter((id) => us.find((u) => u.id === id)!.cost === c).length);
-    // plenty unlocked: exactly the quotas
-    const full = M.deckFrom(us.map((u) => u.id), rand);
-    expect(full.length).toBe(50);
-    expect(new Set(full).size).toBe(50);
-    expect(costs(full)).toEqual([12, 11, 10, 9, 8]);
-    // only 7 floors unlocked (14/14/7/7/7): short prices are topped up from the others
-    const seven = us.filter((u) => u.floor <= 7).map((u) => u.id);
-    const d7 = M.deckFrom(seven, rand);
-    expect(d7.length).toBe(49);
-    expect(costs(d7)[4]).toBe(7);
-    // fewer than 50 unlocked: all of them
-    const few = us.filter((u) => u.floor <= 6).map((u) => u.id);
-    expect(M.deckFrom(few, rand).sort()).toEqual([...few].sort());
-    // CPU decks follow the same quotas, from floors by rank
-    expect(M.cpuMaxFloor(0)).toBeLessThan(M.cpuMaxFloor(60));
-    expect(M.cpuMaxFloor(119)).toBe(100);
-    const d = M.randomDeck(12, rand);
-    expect(d.length).toBe(50);
-    expect(costs(d)[4]).toBe(8);
-    expect(d.every((id) => us.find((u) => u.id === id)!.floor <= 12)).toBe(true);
+    const full = M.fullDeck();
+    expect(new Set(full).size).toBe(60);
+    expect(costs(full)).toEqual([13, 13, 13, 12, 9]);
+    const m = M.newMatch({ deck: full, name: "Tôi", rankStep: 0, seed: 5 });
+    for (const p of m.players) expect(p.pool).toBe(m.players[0].pool);
+    // a saved match comes back with one pool again
+    const back = JSON.parse(JSON.stringify(m)) as M.MatchState;
+    M.relinkPool(back);
+    for (const p of back.players) expect(p.pool).toBe(back.players[0].pool);
   });
 });

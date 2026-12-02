@@ -3,9 +3,9 @@
  * item, so the item bench, unit cards and the board show proper pixel art instead of emoji.
  * Emblems use a badge in their trait's colour.
  */
-import { ITEMS } from "../arena/items";
-import { TRAITS } from "../arena/traits";
-import { iconCanvas, iconURL, type Palette } from "./icons";
+import { ITEMS } from "./engine/items";
+import { TRAITS } from "./engine/traits";
+import { iconCanvas, iconURL, type Palette } from "../render/icons";
 
 const ART: Record<string, [string, Palette]> = {
   // components

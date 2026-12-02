@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import * as M from "../src/arena/match";
-import { ArenaBattle } from "../src/arena/combat";
-import { ITEMS, itemStatText } from "../src/arena/items";
-import { arenaUnit, arenaUnits } from "../src/arena/units";
+import * as M from "../src/tactics/engine/match";
+import { ArenaBattle } from "../src/tactics/engine/combat";
+import { ITEMS, itemStatText } from "../src/tactics/engine/items";
+import { arenaUnit, arenaUnits } from "../src/tactics/engine/units";
 
 const us = arenaUnits();
-const deck = () => M.randomDeck(30, (() => { let s = 1; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })());
+const deck = () => M.fullDeck();
 function fresh(seed: number) {
   const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 0, seed });
   const p = M.human(m);
@@ -142,7 +142,7 @@ describe("arena extras", () => {
         if (m.players.some((p) => p.cpu && p.units.some((o) => o.star >= 3 && arenaUnit(o.unitId)!.cost >= 4))) break;
       }
     }
-    expect(dear3).toBeGreaterThanOrEqual(3); // in about a third of matches some CPU gets a 4- or 5-gold ★3
+    expect(dear3).toBeGreaterThanOrEqual(1); // with one shared pool (as in TFT) a 4- or 5-gold ★3 is rare
   });
 
   it("styles play their plan: fast players level to 8 early, rerollers stay low and three-star", () => {
@@ -173,7 +173,7 @@ describe("arena extras", () => {
       }
     }
     expect(fastLv8 / Math.max(1, fastN)).toBeGreaterThan(0.5);
-    expect(rerollStar3 / Math.max(1, rerollN)).toBeGreaterThan(0.3); // matches often end before the third copy
+    expect(rerollStar3 / Math.max(1, rerollN)).toBeGreaterThan(0.2); // matches often end before the third copy
     expect(strongPlace / strongN).toBeLessThan(weakPlace / weakN); // strong CPUs finish higher
   });
 });

@@ -91,7 +91,7 @@ const RECIPES: [string, string, string, string, string, ItemStats, ItemFx, strin
 
 // the white seal turns a component into an emblem of the trait that component stands for
 const SEAL_TRAIT: Record<string, string> = {
-  sword: "c_brute", bow: "c_marksman", rod: "c_mage", tear: "c_support", vest: "c_tank", cloak: "k_spirit", belt: "k_beast", glove: "c_assassin",
+  sword: "h_chienbinh", bow: "h_xathu", rod: "h_phapsu", tear: "h_thanhchuc", vest: "h_hove", cloak: "h_kiemkhach", belt: "h_hoangda", glove: "h_satthu",
 };
 
 export const ITEMS: Record<string, ArenaItem> = {};

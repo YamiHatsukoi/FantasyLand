@@ -18,8 +18,8 @@
  * hexes of the pick (t@1, me@2). With "a:" it picks allies: a:me, a:low2, a:carry, a:all, a:me@2.
  * P is in units of the unit's spell power (it grows with cost, stars and AP / AD).
  */
-import type { Element } from "../combat/types";
-import { hashString } from "../core/rng";
+import type { Element } from "../../combat/types";
+import { hashString } from "../../core/rng";
 import { TUNE } from "./spellTune";
 import type { Cost, Debuff, Role, SpellDef } from "./types";
 
@@ -669,6 +669,28 @@ export function assignSpells(units: SpellInput[], spellBase: (cost: Cost) => num
   return out;
 }
 
+/** Chiêu riêng của một tướng Tactics Fantasy, viết tay bằng ngôn ngữ chiêu ở trên. */
+export interface CustomSpell { id: string; name: string; icon: string; fx: string; dt: "p" | "m" | "t" }
+/**
+ * Giá trị chiêu (tính bằng "số đòn chiêu đơn mục tiêu") theo giá tướng: tướng đắt không chỉ có
+ * sức mạnh chiêu gốc cao hơn (spellBase) mà chiêu còn rộng / nhiều hiệu ứng hơn.
+ */
+export const SPELL_TARGET = [0, 1.6, 1.8, 2.05, 2.35, 2.8];
+export function makeSpell(u: SpellInput, c: CustomSpell, base: number, mults: number[], summonName?: string): SpellDef {
+  const { passive, fx: src } = splitPassive(c.fx);
+  const target = passive ? Math.min(3, (SPELL_TARGET[u.cost] * 2.2) / triggerCount(passive)) : SPELL_TARGET[u.cost];
+  let fx = scalePower(normalise(parseFx(src), target), TUNE[c.id] ?? 1);
+  const physRole = u.role === "tank" || u.role === "brute" || u.role === "assassin" || u.role === "marksman";
+  if (c.dt === "t") fx = scalePower(fx, 0.78);
+  if (!passive) fx = scaleMana(fx, u.manaK ?? 1);
+  const sp: SpellDef = {
+    id: c.id, name: c.name, icon: c.icon, el: u.el, physical: c.dt === "p" || (c.dt === "t" && physRole), trueDmg: c.dt === "t" || undefined,
+    fx, base: c.id, variant: 0, desc: "", passive, summonName,
+  };
+  sp.desc = describe(sp, base, mults);
+  return sp;
+}
+
 function makeVariant(b: Base, variant: number, u: SpellInput, physical: boolean, base: number, mults: number[]): SpellDef {
   const { passive, fx: src } = splitPassive(b[3]);
   // a passive goes off many times (or once): each time is worth a share of two casts
@@ -785,7 +807,7 @@ export function describe(sp: SpellDef, base: number, mults: number[] = [1]): str
         case "zone": parts.push(`${e.o.heal ? "Tạo vùng hồi phục" : "Tạo vùng nguy hiểm"} ${e.w === "all" ? "phủ toàn bàn" : `bán kính ${e.r} ô quanh ${whoText(e.w!.replace(/@\d+$/, ""))}`} trong ${secs(e.dur!)}: mỗi giây ${e.o.heal ? `hồi ${amt} máu cho đồng minh` : `gây ${amt} ${kind}`}${e.o.slow ? `, làm chậm ${Math.round(Number(e.o.slow) * 100)}%` : ""}`); break;
         case "chain": parts.push(`Phóng tia nảy qua ${e.n} kẻ địch bắt đầu từ ${w}, mỗi lần gây ${amt} ${kind}`); break;
         case "multi": parts.push(`Tung ${e.n} đòn vào kẻ địch ngẫu nhiên, mỗi đòn ${amt} ${kind}`); break;
-        case "summon": parts.push(`Triệu hồi ${e.n} thuộc hạ cùng tầng`); break;
+        case "summon": parts.push(`Triệu hồi ${e.n} ${sp.summonName ?? "thuộc hạ"}`); break;
         case "revive": parts.push(`Hồi sinh một đồng minh đã gục với ${Math.round(e.v! * 100)}% máu`); break;
         case "cleanse": parts.push(`Giải mọi hiệu ứng xấu cho ${w}`); break;
         case "taunt": parts.push(`Khiêu khích kẻ địch trong ${e.r} ô suốt ${secs(e.dur!)}`); break;

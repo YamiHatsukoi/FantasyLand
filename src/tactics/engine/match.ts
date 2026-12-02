@@ -25,7 +25,7 @@ export const REROLL_COST = 2;
 export const XP_COST = 4;
 export const MAX_LEVEL = 10;
 /** Copies of each unit in a player's own pool, by cost (27 make a ★4). */
-export const COPIES = [0, 30, 28, 27, 27, 27];
+export const COPIES = [0, 22, 20, 17, 10, 9];
 /** XP to go from a level to the next (index = current level). */
 export const XP_NEXT = [0, 2, 2, 6, 10, 20, 36, 48, 72, 84, 0];
 /** Shop odds (percent per cost 1..5) by level. */
@@ -159,8 +159,8 @@ const hash = (...n: number[]) => n.reduce((h, x) => Math.imul(h ^ (x | 0), 16777
 /** The highest floor a CPU's deck draws from at a rank step. */
 export const cpuMaxFloor = (step: number) => Math.min(100, Math.max(8, Math.round(8 + tierOf(step) * 2.4)));
 
-/** How many units of each price a match deck takes: 12 / 11 / 10 / 9 / 8. */
-export const DECK_QUOTA = [0, 12, 11, 10, 9, 8];
+/** Số tướng mỗi mức giá trong bể: 13 / 13 / 13 / 12 / 9 (cả 60 tướng). */
+export const DECK_QUOTA = [0, 13, 13, 13, 12, 9];
 
 /**
  * A match deck drawn at random from a pool (the units a player has unlocked, or a CPU's floors):
@@ -181,10 +181,10 @@ export function deckFrom(pool: string[], rand: () => number): string[] {
   return out;
 }
 
-/** A CPU's deck: drawn from the units of floors 1..maxFloor. */
-export function randomDeck(maxFloor: number, rand: () => number): string[] {
-  return deckFrom(arenaUnits().filter((u) => u.floor <= maxFloor).map((u) => u.id), rand);
-}
+/** Bể tướng đầy đủ: cả 60 tướng (mọi người chơi dùng chung một bể, như TFT). */
+export const fullDeck = () => arenaUnits().map((u) => u.id);
+/** Sau khi nạp trận từ bản lưu: mọi người chơi lại dùng chung một bể tướng. */
+export function relinkPool(m: MatchState) { for (const p of m.players) p.pool = m.players[0].pool; }
 
 const CPU_NAMES = [
   "Thợ Săn Lam", "Kẻ Lang Thang", "Hiệp Sĩ Tro", "Phù Thủy Rêu", "Cung Thủ Gió", "Lãng Khách", "Bà Đồng Nhện", "Gã Đồ Tể",
@@ -215,13 +215,12 @@ export function newMatch(o: NewMatchOpts): MatchState {
   m.players.push(newPlayer(m, 0, o.name, o.icon ?? "🙂", false, o.deck));
   m.players[0].items.push("magnet", "magnet", "magnet"); // 3 magnetic removers to start
   const names = shuffle(m, [...CPU_NAMES]);
-  const maxFloor = cpuMaxFloor(o.rankStep);
   // a mix of weak, decent and strong CPUs; more strong ones (and no weak ones) as the rank rises
   const grades = cpuGrades(o.rankStep);
   // every style shows up among the better players
   const styles = [...shuffle(m, ["fast", "reroll", "econ"] as CpuStyle[]), ...shuffle(m, ["fast", "reroll", "econ", "econ"] as CpuStyle[])];
   for (let i = 1; i < PLAYERS; i++) {
-    const p = newPlayer(m, i, names[i - 1], pick(m, CPU_ICONS), true, randomDeck(maxFloor, () => rnd(m)));
+    const p = newPlayer(m, i, names[i - 1], pick(m, CPU_ICONS), true, o.deck);
     p.grade = grades[i - 1];
     p.style = p.grade === "weak" ? pick(m, ["econ", "econ", "fast"] as const) : styles[i - 1];
     p.skill = cpuSkillOf(p.grade, o.rankStep, rnd(m));
@@ -230,6 +229,8 @@ export function newMatch(o: NewMatchOpts): MatchState {
     if (p.grade === "strong") p.items.push(randomComponent(m));
     m.players.push(p);
   }
+  // một bể tướng chung cho cả 8 người: ai mua thì người khác bớt cơ hội gặp
+  relinkPool(m);
   // the augment tier of each augment round is the same for everyone, like in TFT
   m.augTier = 1;
   startRound(m);
@@ -932,15 +933,13 @@ function finishCarousel(m: MatchState) {
  * a little bigger each stage; from stage 5 a single big beast.
  */
 function pveTeam(m: MatchState): TeamSetup {
-  const us = arenaUnits();
-  const of = (cost: number) => us.filter((u) => u.cost === cost && u.floor <= Math.max(10, m.stage * 15));
-  const [cost, star, n, weaken]: [number, Star, number, number] =
-    m.stage === 1 ? [1, 1, m.round === 2 ? 2 : m.round === 3 ? 3 : 4, 0.45]
-    : m.stage === 2 ? [2, 1, 4, 0.3]
-    : m.stage === 3 ? [3, 1, 4, 0.2]
-    : m.stage === 4 ? [4, 1, 3, 0.15]
-    : [5, 2, 1, 0];
-  const u = pick(m, of(cost));
+  const [id, star, n, weaken]: [string, Star, number, number] =
+    m.stage === 1 ? ["pve_goblin", 1, m.round === 2 ? 2 : m.round === 3 ? 3 : 4, 0.45]
+    : m.stage === 2 ? ["pve_golem", 1, 3, 0.25]
+    : m.stage === 3 ? ["pve_wolf", 1, 4, 0.2]
+    : m.stage === 4 ? ["pve_ogre", 1, 2, 0.1]
+    : ["pve_dragon", 2, 1, 0];
+  const u = arenaUnit(id)!;
   const ranged = u.stats.range > 1;
   const rowsOrder = ranged ? [7, 6] : [4, 5];
   const xs = [3, 2, 4, 1, 5];

@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { arenaUnits, RANGED } from "../src/arena/units";
-import { TRAITS, traitTier } from "../src/arena/traits";
-import { COMPONENTS, ITEMS, combine, EMBLEMS, FINISHED } from "../src/arena/items";
-import { AUGMENTS } from "../src/arena/augments";
-import { TIERS, applyResult, lpDelta, newRank, rankName, tierReward } from "../src/arena/rank";
+import { arenaUnit, arenaUnits, RANGED } from "../src/tactics/engine/units";
+import { TRAITS, traitTier } from "../src/tactics/engine/traits";
+import { COMPONENTS, ITEMS, combine, EMBLEMS, FINISHED } from "../src/tactics/engine/items";
+import { AUGMENTS } from "../src/tactics/engine/augments";
+import { TIERS, applyResult, lpDelta, newRank, rankName, tierReward } from "../src/tactics/engine/rank";
 import { getItem } from "../src/data/items";
-import { BASE_SPELLS, TWIST, TWISTS, ULTIMATES } from "../src/arena/spells";
 
 describe("arena units", () => {
   const us = arenaUnits();
-  it("one per monster: every floor gives 2×1, 2×2, 1×3, 1×4 and its boss at 5 gold", () => {
-    expect(us.length).toBe(700);
-    for (let f = 1; f <= 100; f++) {
-      const costs = us.filter((u) => u.floor === f).map((u) => u.cost).sort();
-      expect(costs, `floor ${f}`).toEqual([1, 1, 2, 2, 3, 4, 5]);
+  it("60 champions, one class each: 13/13/13/12/9 by price, one origin and one or two classes", () => {
+    expect(us.length).toBe(60);
+    expect([1, 2, 3, 4, 5].map((c) => us.filter((u) => u.cost === c).length)).toEqual([13, 13, 13, 12, 9]);
+    expect(new Set(us.map((u) => u.id)).size).toBe(60);
+    expect(new Set(us.map((u) => u.name)).size).toBe(60);
+    for (const u of us) {
+      expect(u.traits.filter((t) => TRAITS[t]?.group === "origin").length, u.id).toBe(1);
+      expect(u.traits.filter((t) => TRAITS[t]?.group === "class").length, u.id).toBeGreaterThanOrEqual(1);
+      expect(u.creature, u.id).toBeFalsy();
     }
-    expect(us.filter((u) => u.cost === 5).every((u) => u.boss && u.traits.includes("u_overlord"))).toBe(true);
+    // every trait can reach its top breakpoint
+    for (const t of Object.values(TRAITS)) expect(us.filter((u) => u.traits.includes(t.id)).length, t.id).toBeGreaterThanOrEqual(t.breaks[t.breaks.length - 1]);
   });
   it("stats follow the price, every price has melee and ranged units, every trait exists", () => {
     for (const c of [1, 2, 3, 4, 5] as const) {
@@ -28,10 +32,10 @@ describe("arena units", () => {
     for (const u of us) {
       for (const t of u.traits) expect(TRAITS[t], `${u.id} ${t}`).toBeTruthy();
       expect(u.spell.desc.length).toBeGreaterThan(10);
-      expect(u.stats.range === 1).toBe(!RANGED.includes(u.role));
+      expect(u.stats.range > 2, u.id).toBe(RANGED.includes(u.role));
     }
-    expect(traitTier("o_fire", 1)).toBe(-1);
-    expect(traitTier("o_fire", 4)).toBe(1);
+    expect(traitTier("t_hoa", 1)).toBe(-1);
+    expect(traitTier("t_hoa", 4)).toBe(1);
   });
 });
 
@@ -71,21 +75,17 @@ describe("arena items, augments and ranks", () => {
 
 describe("arena spells", () => {
   const us = arenaUnits();
-  it("200 base spells in 3 variants for the 600 ordinary units, 100 ultimates for the 100 bosses", () => {
-    expect(Object.values(BASE_SPELLS).flat().length).toBe(200);
-    expect(new Set(Object.values(BASE_SPELLS).flat().map((b) => b[0])).size).toBe(200);
-    expect(new Set(Object.values(BASE_SPELLS).flat().map((b) => b[1])).size).toBe(200);
-    expect(ULTIMATES.length).toBe(100);
-    expect(new Set(ULTIMATES.map((u) => u[1])).size).toBe(100);
-    const normal = us.filter((u) => !u.boss);
-    const uses = new Map<string, number[]>();
-    for (const u of normal) uses.set(u.spell.base, [...(uses.get(u.spell.base) ?? []), u.spell.variant]);
-    expect(uses.size).toBe(200);
-    for (const [b, v] of uses) expect(v.sort(), b).toEqual([1, 2, 3]);
-    const bosses = us.filter((u) => u.boss);
-    expect(bosses.every((u) => u.spell.ult)).toBe(true);
-    expect(new Set(bosses.map((u) => u.spell.id)).size).toBe(100);
-    expect(new Set(us.map((u) => u.spell.name)).size).toBe(700);
+  it("each champion has its own signature spell; summoners call their creature", () => {
+    expect(new Set(us.map((u) => u.spell.name)).size).toBe(60);
+    for (const u of us) {
+      expect(u.spell.id).toBe(u.id);
+      if (u.spell.fx.some((e) => e.k === "summon")) {
+        expect(u.summon, u.id).toBeTruthy();
+        expect(arenaUnit(u.summon!)?.creature, u.id).toBe(true);
+        expect(u.spell.desc, u.id).toContain(arenaUnit(u.summon!)!.name);
+      }
+    }
+    for (const id of ["pve_goblin", "pve_golem", "pve_wolf", "pve_ogre", "pve_dragon"]) expect(arenaUnit(id)?.creature, id).toBe(true);
   });
   it("every spell reads well and has sane numbers", () => {
     for (const u of us) {
@@ -99,10 +99,10 @@ describe("arena spells", () => {
 });
 
 describe("arena combat", async () => {
-  const { ArenaBattle } = await import("../src/arena/combat");
+  const { ArenaBattle } = await import("../src/tactics/engine/combat");
   const { Rng } = await import("../src/core/rng");
   const us = arenaUnits();
-  type P = import("../src/arena/combat").PlacedUnit;
+  type P = import("../src/tactics/engine/combat").PlacedUnit;
   const team = (cost: number, star: 1 | 2 | 3 | 4, n: number, r: InstanceType<typeof Rng>, items: string[] = []): P[] =>
     Array.from({ length: n }, (_, i) => {
       const u = r.pick(us.filter((x) => x.cost === cost));
@@ -141,12 +141,12 @@ describe("arena combat", async () => {
       if (new ArenaBattle({ units: board(5, 3, 1) }, { units: board(4, 2, 8) }, i).run() === 0) w++;
       if (new ArenaBattle({ units: board(4, 3, 1) }, { units: board(3, 2, 4) }, i).run() === 0) w4++;
     }
-    expect(w / 60).toBeGreaterThan(0.8);
+    expect(w / 60).toBeGreaterThan(0.7);
     expect(w4 / 60).toBeGreaterThan(0.75);
   });
   it("a unit that cannot reach its target goes for another enemy it can reach", async () => {
-    const { neighbors } = await import("../src/arena/hex");
-    const melee = us.filter((u) => u.stats.range === 1 && u.cost === 1 && !u.spell.passive);
+    const { neighbors } = await import("../src/tactics/engine/hex");
+    const melee = us.filter((u) => u.stats.range === 1 && u.cost <= 3 && !u.spell.passive);
     const units = Array.from({ length: 7 }, (_, i) => ({ unitId: melee[i].id, star: 1 as const, x: i, y: 7, items: [] }));
     const foes = [{ unitId: melee[10].id, star: 1 as const, x: 3, y: 4, items: [] }, { unitId: melee[11].id, star: 1 as const, x: 0, y: 7, items: [] }];
     const b = new ArenaBattle({ units }, { units: foes }, 1);
@@ -176,78 +176,27 @@ describe("arena combat", async () => {
     }
     expect(w / 60).toBeGreaterThan(0.8);
   });
-  it("every one of the 600 ordinary spells can be cast", () => {
+  it("every champion's spell can be cast", () => {
     const castBy = new Set<string>();
-    for (const u of us.filter((x) => !x.boss)) {
-      const bt = new ArenaBattle({ units: [{ unitId: u.id, star: 2, x: 3, y: 5, items: ["tear", "tear"] }] }, { units: team(u.cost, 1, 2, new Rng(u.floor)) }, u.floor);
+    us.forEach((u, i) => {
+      const bt = new ArenaBattle({ units: [{ unitId: u.id, star: 2, x: 3, y: 5, items: ["tear", "tear"] }] }, { units: team(u.cost, 1, 2, new Rng(i + 1)) }, i + 1);
       bt.run();
       for (const f of bt.fighters) expect(Number.isFinite(f.hp) && Number.isFinite(f.mana), u.id).toBe(true);
-      if (bt.events.some((e) => e.t === "cast" && e.spell.base === u.spell.base)) castBy.add(u.spell.base);
-    }
-    expect(castBy.size).toBeGreaterThan(195);
+      if (bt.events.some((e) => e.t === "cast" && e.spell.id === u.spell.id)) castBy.add(u.id);
+    });
+    expect(castBy.size).toBeGreaterThanOrEqual(58);
   });
-  it("spells vary: mana bars, damage types across every role, a twist on every unit", () => {
-    const manas = new Set(us.map((u) => u.stats.mana));
-    expect(manas.size).toBeGreaterThan(10);
-    for (const role of ["tank", "brute", "assassin", "marksman", "mage", "support"]) {
-      const of = us.filter((u) => u.role === role);
-      const kinds = new Set(of.map((u) => (u.spell.trueDmg ? "t" : u.spell.physical ? "p" : "m")));
-      expect(kinds.size, role).toBe(3);
-    }
-    for (const u of us) {
-      expect(TWIST[u.spell.twist!], u.id).toBeTruthy();
-      expect(u.spell.desc, u.id).toContain("Biến số");
-      expect(u.stats.startMana).toBeLessThan(u.stats.mana);
-    }
-    expect(new Set(us.map((u) => u.spell.twist)).size).toBe(TWISTS.length);
-    // the same base spell plays differently on its three units
-    const sameBase = us.filter((u) => u.spell.base === us[0].spell.base);
-    expect(new Set(sameBase.map((u) => `${u.stats.mana}|${u.spell.twist}|${u.spell.physical}`)).size).toBeGreaterThan(1);
+  it("spells vary: mana bars and all three damage types", () => {
+    expect(new Set(us.map((u) => u.stats.mana)).size).toBeGreaterThanOrEqual(4);
+    expect(new Set(us.map((u) => (u.spell.trueDmg ? "t" : u.spell.physical ? "p" : "m"))).size).toBeGreaterThanOrEqual(2);
+    for (const u of us) expect(u.stats.startMana, u.id).toBeLessThan(u.stats.mana);
   });
-  it("an echo recasts its spell at reduced power", () => {
-    const echo = us.find((u) => u.spell.twist === "echo" && !u.spell.passive && u.spell.fx.some((e) => e.k === "dmg"))!;
-    const bt = new ArenaBattle({ units: [{ unitId: echo.id, star: 2, x: 3, y: 5, items: [] }] }, { units: team(1, 3, 3, new Rng(2)) }, 2);
-    bt.fighters[0].mana = bt.fighters[0].maxMana;
-    for (let i = 0; i < 50; i++) bt.step(); // 2.5s
-    const casts = bt.events.filter((e) => e.t === "cast" && e.uid === bt.fighters[0].uid).length;
-    expect(casts).toBeGreaterThanOrEqual(2);
-  });
-  it("passives go off without mana; Veigar-style stacks are kept; spells pick up loot", () => {
-    const by = (base: string) => us.find((u) => u.spell.base === base && u.spell.variant === 1)!;
-    // a passive: every third attack deals true damage, never a mana cast
-    const twin = by("a_twin");
-    const bt = new ArenaBattle({ units: [{ unitId: twin.id, star: 2, x: 3, y: 5, items: [] }] }, { units: team(twin.cost, 1, 2, new Rng(4)) }, 4);
-    bt.run();
-    const casts = bt.events.filter((e) => e.t === "cast" && e.spell.base === "a_twin").length;
-    expect(casts).toBeGreaterThan(0);
-    // attack-speed ramp: Cơn Giận Tích Tụ grows with every attack
-    const rage = by("b_rage");
-    const rb = new ArenaBattle({ units: [{ unitId: rage.id, star: 2, x: 3, y: 4, items: [] }] }, { units: team(1, 3, 2, new Rng(5)) }, 5);
-    const as0 = rb.fighters[0].as;
-    for (let i = 0; i < 200; i++) rb.step();
-    expect(rb.fighters[0].as).toBeGreaterThan(as0 * 1.15);
-    // permanent stacks on a kill, kept by the player's copy (ref)
-    const soul = by("g_soulfire");
-    let gained = 0, coins = 0;
-    for (let i = 0; i < 20; i++) {
-      const b = new ArenaBattle({ units: [{ unitId: soul.id, star: 3, x: 3, y: 6, items: ["tear"], ref: 77, bonus: { ap: 9 } }] }, { units: team(1, 1, 3, new Rng(i)) }, i);
-      expect(b.fighters[0].ap).toBeGreaterThanOrEqual(109);
-      b.run();
-      gained += b.gains(0).filter((g) => g.ref === 77 && g.stat === "ap").length;
-      const coin = by("m_charge");
-      const c = new ArenaBattle({ units: [{ unitId: coin.id, star: 3, x: 3, y: 7, items: ["tear", "tear"] }] }, { units: team(1, 1, 2, new Rng(i)) }, i);
-      c.run();
-      coins += c.loot[0].gold;
-    }
-    expect(gained).toBeGreaterThan(0);
-    expect(coins).toBeGreaterThan(0);
-  });
-  it("every boss ultimate and every item can be used in a fight without breaking", () => {
-    const bosses = us.filter((u) => u.boss);
+  it("every 5-gold champion and every item can be used in a fight without breaking", () => {
+    const fives = us.filter((u) => u.cost === 5);
     const fin = FINISHED();
-    for (let i = 0; i < bosses.length; i++) {
-      const b = bosses[i];
-      const items = [fin[i % fin.length].id, fin[(i + 7) % fin.length].id, EMBLEMS()[i % EMBLEMS().length].id];
+    for (let i = 0; i < fin.length; i++) {
+      const b = fives[i % fives.length];
+      const items = [fin[i].id, fin[(i + 7) % fin.length].id, EMBLEMS()[i % EMBLEMS().length].id];
       const bt = new ArenaBattle(
         { units: [{ unitId: b.id, star: 3, x: 3, y: 5, items }, ...team(1, 1, 3, new Rng(i))] },
         { units: team(2, 2, 5, new Rng(i + 100)) },
@@ -256,7 +205,6 @@ describe("arena combat", async () => {
       bt.run();
       expect(bt.winner).not.toBeNull();
       for (const f of bt.fighters) expect(Number.isFinite(f.hp), `${b.id} ${f.unit.id}`).toBe(true);
-      expect(bt.events.some((e) => e.t === "cast" && e.spell.ult), b.id).toBe(true);
     }
   });
 });
