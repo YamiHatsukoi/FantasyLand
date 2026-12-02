@@ -490,3 +490,13 @@
 .g-end .rk .tf-rank-em { vertical-align: middle; }
 .tf-gems .tf-ico, .tf-acard small .tf-ico, .tf-btn .tf-ico { color: #c890ff; }
 .tf-x .tf-ico { width: 60%; height: 60%; }
+
+/* biểu tượng ghép: hình chính + huy hiệu tròn nhỏ ở góc dưới phải */
+.tf-glc { position: relative; display: inline-grid; place-items: center; width: 1em; height: 1em; line-height: 0; }
+.tf-glc > .tf-gl { width: 100%; height: 100%; }
+.tf-glc .bdg { position: absolute; right: -24%; bottom: -24%; width: 52%; height: 52%; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 35%, #2a3a50, #06101a); box-shadow: 0 0 0 1.5px currentColor, 0 1px 3px rgba(0, 0, 0, .7); font-style: normal; }
+.tf-glc .bdg .tf-gl { width: 72%; height: 72%; }
+.g-aug .gem > span .tf-glc { width: 62%; height: 62%; filter: drop-shadow(0 0 calc(6px * var(--k)) var(--tc)); }
+.tf-aug-mini .agl .tf-glc { width: 20px; height: 20px; }
+.tf-spell .ic .tf-glc { width: 1.05em; height: 1.05em; }

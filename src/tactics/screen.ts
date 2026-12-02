@@ -24,7 +24,7 @@ import { COST_COL, STAR_COL, TacticsView } from "./three/view";
 import "./style.css";
 import "./hud.css";
 import { icon } from "./icons";
-import { augGlyph, avatarUnit, rankEmblem, spellGlyph, traitGlyph } from "./art";
+import { augIcon, avatarUnit, rankEmblem, spellIcon, traitGlyph } from "./art";
 
 // ------------------------------------------------------------ lưu trên máy
 /** gems = Ngọc mua sân; arenas = sân đã có; arena = sân đang dùng. */
@@ -144,7 +144,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         stat("Giáp", fmt(f.armor), plus(f.armor, base.armor)), stat("Kháng phép", fmt(f.mr), plus(f.mr, base.mr)),
         stat("Tốc đánh", as.toFixed(2), plus(as, base.as)), stat("Chí mạng", `${Math.round(f.crit * 100)}%`, plus(f.crit, base.crit, true))),
       h("div", { class: "tf-spell" },
-        h("div", { class: "hd" }, h("span", { class: "ic" }, spellGlyph(u.spell)), h("b", null, u.spell.name),
+        h("div", { class: "hd" }, h("span", { class: "ic" }, spellIcon(u.id)), h("b", null, u.spell.name),
           h("span", { class: `tag ${u.spell.trueDmg ? "t" : u.spell.physical ? "p" : "m"}` }, u.spell.trueDmg ? "Chuẩn" : u.spell.physical ? "Vật lý" : "Phép"),
           u.spell.passive ? h("span", { class: "tag" }, "Nội tại") : h("span", { class: "tag mana" }, icon("drop"), ` ${u.stats.startMana}/${u.stats.mana}`)),
         h("p", null, spellText(u.spell.desc, star))),
@@ -304,7 +304,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   function openAugments() {
     popup(ui, h("div", null, h("h3", null, `Lõi (${AUGMENTS.length})`), h("p", { class: "muted" }, "Chọn 1 trong 3 Lõi ở vòng 2-1, 3-2 và 4-2. Mỗi lựa chọn được đổi 1 lần."),
       [1, 2, 3].map((tier) => h("div", null, h("h4", { class: `tier t${tier}` }, ["", "Bạc", "Vàng", "Lăng Kính"][tier]),
-        h("div", { class: "tf-auglist" }, AUGMENTS.filter((a) => a.tier === tier).map((a) => h("div", { class: `tf-aug-mini t${tier}` }, h("span", { class: "agl" }, augGlyph(a)), h("div", null, h("b", null, a.name), h("p", null, a.desc)))))))), "wide");
+        h("div", { class: "tf-auglist" }, AUGMENTS.filter((a) => a.tier === tier).map((a) => h("div", { class: `tf-aug-mini t${tier}` }, h("span", { class: "agl" }, augIcon(a)), h("div", null, h("b", null, a.name), h("p", null, a.desc)))))))), "wide");
   }
   function openRules() {
     popup(ui, h("div", { class: "tf-rules" }, h("h3", null, "Cách chơi"), ...[
@@ -897,7 +897,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
               const used = p.augmentRerolled?.[slot];
               return h("div", { class: "slot" },
                 h("button", { class: `g-aug t${a.tier}`, type: "button", onclick: () => { M.pickAugment(m, p, id); sfx("good"); augHidden = false; overlay.replaceChildren(); afterChange(); } },
-                  h("span", { class: "gem" }, h("span", null, augGlyph(a))),
+                  h("span", { class: "gem" }, h("span", null, augIcon(a))),
                   h("b", null, a.name),
                   h("i", { class: "sep" }),
                   h("p", null, a.desc)),

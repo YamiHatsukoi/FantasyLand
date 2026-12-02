@@ -1,7 +1,8 @@
 /**
  * Hình đại diện vẽ riêng cho giao diện (thay emoji): tộc hệ, chiêu, Lõi, huy hiệu rank, avatar.
  */
-import type { Augment } from "./engine/augments";
+import { AUGMENTS, type Augment } from "./engine/augments";
+import { arenaUnits } from "./engine/units";
 import { tierOf, TIERS } from "./engine/rank";
 import type { SpellDef } from "./engine/types";
 import { glyph } from "./glyphs";
@@ -14,38 +15,87 @@ const TRAIT_GLYPH: Record<string, string> = {
 };
 export const traitGlyph = (id: string, cls = "") => glyph(TRAIT_GLYPH[id] ?? "hexgem", cls);
 
-/** Biểu tượng chiêu theo hiệu ứng nổi bật nhất của nó. */
-export function spellGlyph(sp: SpellDef, cls = ""): SVGSVGElement {
+/** Tên biểu tượng của từng hiệu ứng chiêu (theo thứ tự ưu tiên làm hình chính). */
+function fxGlyphs(sp: SpellDef): string[] {
+  const out: string[] = [];
+  const add = (g: string) => { if (!out.includes(g)) out.push(g); };
   const ks = new Set(sp.fx.map((e) => e.k));
-  const pick = (): string => {
-    for (const [k, g] of [["summon", "summon"], ["revive", "holy"], ["transform", "fang"], ["protect", "hands"], ["front", "ward"], ["taunt", "horn"],
-      ["empower", "dagger"], ["sunder", "crack"], ["leap", "leap"], ["stealth", "cloak"], ["zone", "zone"], ["chain", "chain"], ["multi", "arrows"], ["exec", "skull"]] as const)
-      if (ks.has(k)) return g;
-    const d = sp.fx.find((e) => e.k === "dmg");
-    if (d) return ({ meteor: "meteor", ring: "burst", slash: "slash", beam: "beam", volley: "arrows", bolt: "orb" } as Record<string, string>)[d.o.fx ?? "bolt"] ?? "orb";
-    const dot = sp.fx.find((e) => e.k === "dot");
-    if (dot) return dot.id === "poison" ? "poison" : dot.id === "burn" ? "fire" : "bandage";
-    if (ks.has("heal") || ks.has("hpct")) return "heart";
-    if (ks.has("shield")) return "shield";
-    if (ks.has("cc")) return "stun";
-    if (ks.has("stack") || ks.has("buff")) return "rise";
-    if (ks.has("mana")) return "drop";
-    return "star4";
-  };
-  return glyph(pick(), cls);
+  for (const [k, g] of [["summon", "summon"], ["revive", "holy"], ["transform", "fang"], ["protect", "hands"], ["front", "ward"], ["taunt", "horn"],
+    ["empower", "dagger"], ["sunder", "crack"], ["leap", "leap"], ["stealth", "cloak"], ["zone", "zone"], ["chain", "chain"], ["multi", "arrows"], ["exec", "skull"]] as const)
+    if (ks.has(k)) add(g);
+  for (const e of sp.fx) {
+    switch (e.k) {
+      case "dmg": add(({ meteor: "meteor", ring: "burst", slash: "slash", beam: "beam", volley: "arrows", bolt: "orb" } as Record<string, string>)[e.o.fx ?? "bolt"] ?? "orb"); break;
+      case "dot": add(e.id === "poison" ? "poison" : e.id === "burn" ? "fire" : "bandage"); break;
+      case "heal": case "hpct": add("heart"); break;
+      case "shield": add("shield"); break;
+      case "cc": add(e.id === "stun" ? "stun" : e.id === "chill" ? "frost" : e.id === "silence" ? "note" : e.id === "mark" ? "target" : e.id === "blind" ? "eye" : "crack"); break;
+      case "buff": add(e.id === "as" ? "bolt" : e.id === "armor" || e.id === "dr" ? "shield" : e.id === "dodge" ? "wind" : e.id === "range" ? "bow" : e.id === "unstop" ? "mountain" : e.id === "vamp" ? "fang" : "rise"); break;
+      case "stack": case "perm": add(e.id === "hp" ? "heart" : e.id === "ap" ? "tome" : "rise"); break;
+      case "mana": add("drop"); break;
+      case "loot": add(e.id === "gold" ? "coin" : e.id === "xp" ? "scroll" : "reroll"); break;
+      case "dash": case "blink": add("leap"); break;
+      case "knock": case "pull": add("wind"); break;
+      case "cleanse": add("sun"); break;
+      case "steal": add("hands"); break;
+      case "hurt": add("drop"); break;
+    }
+  }
+  if (sp.passive) add("cycle");
+  return out.length ? out : ["star4"];
+}
+const FALLBACK = ["star4", "crown", "hourglass", "moon", "sun", "eye", "flag", "dice", "coin", "gem2", "rise", "drop", "skull", "fire", "frost", "bolt", "heart"];
+
+/**
+ * Gán cho mỗi chiêu / Lõi một cặp (hình chính, huy hiệu góc) KHÔNG trùng với ai: hình chính theo hiệu ứng
+ * nổi bật nhất, huy hiệu theo hiệu ứng phụ; trùng thì đổi huy hiệu sang lựa chọn kế tiếp.
+ */
+function assign(list: { id: string; cands: string[] }[]): Map<string, [string, string]> {
+  const used = new Set<string>(), out = new Map<string, [string, string]>();
+  for (const { id, cands } of list) {
+    const main = cands[0];
+    const badges = [...cands.slice(1), ...FALLBACK.filter((g) => g !== main)];
+    let pick: [string, string] | null = null;
+    for (const b of badges) if (!used.has(`${main}|${b}`)) { pick = [main, b]; break; }
+    // hết huy hiệu cho hình chính này: đổi hình chính sang hiệu ứng kế tiếp
+    for (let i = 1; !pick && i < cands.length; i++) for (const b of [...cands.filter((_, j) => j !== i), ...FALLBACK]) if (b !== cands[i] && !used.has(`${cands[i]}|${b}`)) { pick = [cands[i], b]; break; }
+    pick ??= [main, `${badges[0]}`];
+    used.add(pick.join("|"));
+    out.set(id, pick);
+  }
+  return out;
+}
+let spellMap: Map<string, [string, string]> | null = null;
+let augMap: Map<string, [string, string]> | null = null;
+
+/** Hình + huy hiệu: một khối SVG ghép (huy hiệu tròn nhỏ ở góc dưới phải). */
+function combo(main: string, badge: string, cls: string): HTMLSpanElement {
+  const w = document.createElement("span");
+  w.className = `tf-glc ${cls}`.trim();
+  w.append(glyph(main), Object.assign(document.createElement("i"), { className: "bdg" }));
+  w.lastElementChild!.append(glyph(badge));
+  return w;
 }
 
-/** Biểu tượng Lõi theo loại hiệu ứng đầu tiên. */
-export function augGlyph(a: Augment, cls = ""): SVGSVGElement {
-  const k = a.fx[0]?.k ?? "";
-  // Lõi tăng chỉ số cả đội: theo chỉ số chính
-  const f0 = a.fx[0] as { k: string; stat?: string };
-  if (k === "team" && f0.stat) {
+/** Biểu tượng riêng của chiêu một tướng (không trùng tướng nào). */
+export function spellIcon(unitId: string, cls = ""): HTMLSpanElement {
+  if (!spellMap) spellMap = assign(arenaUnits().sort((a, b) => a.cost - b.cost || a.id.localeCompare(b.id)).map((u) => ({ id: u.id, cands: fxGlyphs(u.spell) })));
+  const [m, b] = spellMap.get(unitId) ?? ["star4", "crown"];
+  return combo(m, b, cls);
+}
+/** Giữ cho chỗ cũ: chỉ hình chính. */
+export const spellGlyph = (sp: SpellDef, cls = "") => glyph(fxGlyphs(sp)[0], cls);
+
+/** Hình của một hiệu ứng Lõi (thứ i). */
+function augMain(a: Augment, i = 0): string {
+  const fx = a.fx[i] as ({ k: string; stat?: string } | undefined);
+  if (!fx) return "";
+  const k = fx.k;
+  if (k === "team" && fx.stat) {
     const bySt: Record<string, string> = { hp: "mountain", armor: "shield", mr: "ward", ad: "blades", ap: "tome", as: "bolt", crit: "star4", omnivamp: "fang", mana: "drop" };
-    return glyph(bySt[f0.stat] ?? "fist", cls);
+    return bySt[fx.stat] ?? "fist";
   }
-  const g =
-    /gold|income|interest|goldLoss|lossBonus|setStreak|hustle/i.test(k) ? "coin"
+  return /gold|income|interest|goldLoss|lossBonus|setStreak/i.test(k) ? "coin"
     : /xp|onLevel/i.test(k) ? "scroll"
     : /items|artifact|pandoraItems/.test(k) ? "satchel"
     : /tools|stageTool|recombobulate/.test(k) ? "hammer"
@@ -61,7 +111,12 @@ export function augGlyph(a: Augment, cls = ""): SVGSVGElement {
     : /lotus/.test(k) ? "star4"
     : /afterPvp|builtDiff/.test(k) ? "blades"
     : "fist";
-  return glyph(g, cls);
+}
+/** Biểu tượng riêng của một Lõi (không trùng Lõi nào). */
+export function augIcon(a: Augment, cls = ""): HTMLSpanElement {
+  if (!augMap) augMap = assign(AUGMENTS.map((x) => ({ id: x.id, cands: [...new Set([augMain(x, 0), ...x.fx.slice(1).map((_, i) => augMain(x, i + 1)), ["", "coin", "crown", "gem2"][x.tier]].filter(Boolean))] })));
+  const [m, b] = augMap.get(a.id) ?? ["star4", "crown"];
+  return combo(m, b, cls);
 }
 
 // ---------------------------------------------------------------- huy hiệu rank: khiên đổi màu theo nhóm bậc + chóp theo bậc nhỏ
@@ -86,3 +141,10 @@ export function rankEmblem(step: number, size = 48): SVGSVGElement {
 const AVATAR_POOL = ["hiep_si", "cung_thu", "hoc_do", "dao_tac", "vu_nu", "phap_su_lua", "druid", "samurai", "thanh_nu", "ninja", "giac_dau", "du_ca", "vo_tang", "tho_san", "phu_thuy", "thuong_thu"];
 /** Mỗi ghế (id 1–7) một chân dung khác nhau; lệch theo tên để mỗi trận đổi kiểu. */
 export const avatarUnit = (name: string, cpu: boolean, id = 0) => (cpu ? AVATAR_POOL[(id * 2 + (hashString(`av:${name}`) % 2)) % AVATAR_POOL.length] : "kiem_khach");
+
+/** (kiểm thử) Bảng biểu tượng đã gán: id → [hình chính, huy hiệu]. */
+export function iconTables() {
+  spellMap ??= assign(arenaUnits().sort((a, b) => a.cost - b.cost || a.id.localeCompare(b.id)).map((u) => ({ id: u.id, cands: fxGlyphs(u.spell) })));
+  augMap ??= assign(AUGMENTS.map((x) => ({ id: x.id, cands: [...new Set([augMain(x, 0), ...x.fx.slice(1).map((_, i) => augMain(x, i + 1)), ["", "coin", "crown", "gem2"][x.tier]].filter(Boolean))] })));
+  return { spells: spellMap, augs: augMap };
+}
