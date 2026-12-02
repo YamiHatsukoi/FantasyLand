@@ -6,6 +6,7 @@
  */
 import type { Screen } from "../app";
 import { playMusic } from "../audio/music";
+import { applySettings, settings as audioSet } from "../audio/engine";
 import { sfx } from "../audio/sfx";
 import type { Session } from "../net/api";
 import { append, confirmBox, h, toast } from "../ui/dom";
@@ -63,13 +64,51 @@ function spellText(desc: string, star: number): HTMLElement {
   return out;
 }
 const itemImg = (id: string, cls = "tf-item-img") => h("img", { class: cls, src: arenaItemURL(id, 2), alt: ITEMS[id]?.name ?? "", draggable: false });
-function itemCard(id: string): HTMLElement {
+/** Mọi món ghép được từ món `id` với món khác: [món kia, kết quả]. */
+function recipesOf(id: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const it of Object.values(ITEMS)) {
+    if (!it.parts) continue;
+    const [a, b] = it.parts;
+    if (a === id) out.push([b, it.id]); else if (b === id) out.push([a, it.id]);
+  }
+  return out;
+}
+/** Thẻ trang bị. `have`: các món đang có (để đánh dấu công thức ghép được ngay). */
+function itemCard(id: string, have: string[] = []): HTMLElement {
   const it = ITEMS[id];
   const st = itemStatText(id);
+  const rec = recipesOf(id);
+  const owned = (x: string) => have.includes(x);
+  rec.sort((p, q) => Number(owned(q[0])) - Number(owned(p[0])));
   return h("div", { class: "tf-icard" },
     h("div", { class: "hd" }, itemImg(id, "tf-item-img big"), h("div", null, h("b", null, it.name), it.parts ? h("div", { class: "rc" }, itemImg(it.parts[0], "tf-item-img sm"), "+", itemImg(it.parts[1], "tf-item-img sm")) : null)),
     st ? h("div", { class: "st" }, st) : null,
-    it.component ? null : h("p", null, it.desc));
+    it.component ? null : h("p", null, it.desc),
+    // mảnh ghép: danh sách món ghép với nó và thành món gì (món đang có trong túi đưa lên đầu, sáng lên)
+    rec.length ? h("div", { class: "tf-combos" },
+      h("div", { class: "hd2" }, "Ghép với"),
+      rec.map(([other, res]) => h("div", { class: `row ${owned(other) ? "own" : ""}`, title: ITEMS[res].desc },
+        itemImg(id, "tf-item-img sm"), h("span", { class: "op" }, "+"), itemImg(other, "tf-item-img sm"), h("span", { class: "op" }, "→"), itemImg(res, "tf-item-img sm"),
+        h("div", { class: "nm" }, h("b", null, ITEMS[res].name), h("small", null, itemStatText(res) || ITEMS[res].desc))))) : null);
+}
+/** Cài đặt âm thanh: bật / tắt và âm lượng riêng cho nhạc nền và hiệu ứng (nhớ trên máy). */
+function soundPanel(): HTMLElement {
+  const row = (label: string, on: "music" | "sfx", vol: "musicVol" | "sfxVol") => {
+    const pct = h("b", { class: "pct" }, `${Math.round(audioSet[vol] * 100)}%`);
+    const slider = h("input", { type: "range", min: "0", max: "100", value: String(Math.round(audioSet[vol] * 100)), disabled: !audioSet[on] }) as HTMLInputElement;
+    slider.addEventListener("input", () => { audioSet[vol] = Number(slider.value) / 100; pct.textContent = `${slider.value}%`; applySettings(); });
+    slider.addEventListener("change", () => { if (on === "sfx") sfx("coin"); });
+    const tog = h("button", { class: `tf-tog ${audioSet[on] ? "on" : ""}`, type: "button" }, audioSet[on] ? "Bật" : "Tắt") as HTMLButtonElement;
+    tog.addEventListener("click", () => {
+      audioSet[on] = !audioSet[on];
+      tog.classList.toggle("on", audioSet[on]); tog.textContent = audioSet[on] ? "Bật" : "Tắt";
+      slider.disabled = !audioSet[on]; applySettings();
+      if (on === "sfx" && audioSet.sfx) sfx("good");
+    });
+    return h("div", { class: "tf-snd-row" }, h("span", { class: "lb" }, label), tog, slider, pct);
+  };
+  return h("div", { class: "tf-snd" }, h("h3", null, icon("sound"), " Âm thanh"), row("Nhạc nền", "music", "musicVol"), row("Hiệu ứng", "sfx", "sfxVol"));
 }
 /** Hiệu ứng đẩy lên thẻ nổi giữa màn hình, chạm ra ngoài để đóng. */
 function popup(host: HTMLElement, content: Node, cls = ""): () => void {
@@ -224,7 +263,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           h("i", { class: "bar" }, h("i", { style: `width:${lpPct}%` }))),
         mi("store", "CỬA HÀNG SÂN", `${save.arenas.length}/${ARENAS.length} sân · đang dùng ${arenaOf(save.arena).name}`, openArenas),
         mi("book", "BỘ SƯU TẬP", "60 tướng, chiêu và chỉ số", openCollection),
-        h("div", { class: "g-minis" }, mini("hex", "Tộc hệ", openTraits), mini("sword", "Trang bị", openItems), mini("gem", "Lõi", openAugments), mini("scroll", "Cách chơi", openRules))),
+        h("div", { class: "g-minis" }, mini("hex", "Tộc hệ", openTraits), mini("sword", "Trang bị", openItems), mini("gem", "Lõi", openAugments), mini("scroll", "Cách chơi", openRules), mini("sound", "Âm thanh", () => popup(ui, soundPanel())))),
       h("div", { class: "g-playbox" },
         saved ? h("div", { class: "g-resume g-sh" }, `Trận đang dở · vòng ${M.roundLabel(saved)} · máu ${Math.max(0, M.human(saved).hp)}`,
           h("button", { type: "button", onclick: async () => { if (await confirmBox("Bỏ trận", "Bỏ trận đang dở sẽ tính là hạng 8. Chắc chứ?", "Bỏ trận")) { leaveLobby(); finishMatch(saved, 8); } } }, "Bỏ trận")) : null,
@@ -301,16 +340,18 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const comps = COMPONENTS.map((c) => c.id);
     const grid = h("div", { class: "tf-recipes", style: `grid-template-columns:repeat(${comps.length + 1},minmax(0,1fr))` });
     grid.append(h("span"));
-    for (const c of comps) grid.append(itemImg(c, "tf-item-img sm"));
+    // mảnh ở hàng / cột tiêu đề cũng chạm được: xem mảnh đó ghép với gì ra gì
+    const head = (c: string) => h("button", { class: "tf-rcell hd", type: "button", title: ITEMS[c].name, onclick: () => popup(ui, itemCard(c)) }, itemImg(c, "tf-item-img sm"));
+    for (const c of comps) grid.append(head(c));
     for (const a of comps) {
-      grid.append(itemImg(a, "tf-item-img sm"));
+      grid.append(head(a));
       for (const b of comps) {
         const id = combine(a, b);
         const cell = id ? h("button", { class: "tf-rcell", type: "button", title: ITEMS[id].name, onclick: () => popup(ui, itemCard(id)) }, itemImg(id, "tf-item-img")) : h("span");
         grid.append(cell);
       }
     }
-    popup(ui, h("div", null, h("h3", null, "Trang bị"), h("p", { class: "muted" }, "Hai mảnh ghép thành một món. Chạm vào món để xem tác dụng."), h("div", { class: "scroll" }, grid)), "wide");
+    popup(ui, h("div", null, h("h3", null, "Trang bị"), h("p", { class: "muted" }, "Hai mảnh ghép thành một món. Chạm vào món để xem tác dụng, chạm vào mảnh để xem nó ghép được những gì."), h("div", { class: "scroll" }, grid)), "wide");
   }
   function openAugments() {
     popup(ui, h("div", null, h("h3", null, `Lõi (${AUGMENTS.length})`), h("p", { class: "muted" }, "Chọn 1 trong 3 Lõi ở vòng 2-1, 3-2 và 4-2. Mỗi lựa chọn được đổi 1 lần."),
@@ -443,13 +484,10 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const setInsets = () => {
       // cửa hàng mở ở trên cùng (phủ lên nửa sân đối thủ, như TFT); dưới đáy chỉ có hai nút tròn ở góc → sân gần như kín màn hình
       const k = Number(getComputedStyle(el).getPropertyValue("--k")) || 1;
-      view.focusMine = shopShown();
-      if (view.focusMine) {
-        // cửa hàng mở ở trên: sân (nửa của mình + hàng chờ) thu vào phần dưới hàng thẻ, không bị che
-        const bar = shop.querySelector(".g-shopbar") ?? shop.querySelector(".g-cards");
-        const under = Math.max(70 * k, (bar?.getBoundingClientRect().bottom ?? 0) - stage.getBoundingClientRect().top + 6 * k);
-        view.insets = { top: under, bottom: 8 * k, side: 235 * k };
-      } else view.insets = { top: 100 * k, bottom: 10 * k, side: 235 * k };
+      // máy quay giữ nguyên khung cả sân dù cửa hàng đóng / mở (trước đây mở cửa hàng là máy quay cận vào nửa sân mình
+      // → đầu mỗi vòng cửa hàng tự mở, sân bị zoom lên giật cục)
+      view.focusMine = false;
+      view.insets = { top: 100 * k, bottom: 10 * k, side: 235 * k };
       fit();
     };
 
@@ -457,6 +495,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const close = popup(ui, h("div", { class: "tf-menu-pop" }, h("h3", null, "Tạm dừng"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openRules(); } }, "Cách chơi"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openItems(); } }, "Bảng ghép đồ"),
+        h("button", { class: "tf-btn", type: "button", onclick: () => { close(); popup(ui, soundPanel()); } }, "Âm thanh / Nhạc"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); save.timer = !save.timer; storeSave(session, save); refresh(); } }, save.timer ? "Tắt giới hạn thời gian" : "Bật giới hạn thời gian"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); stop(); lobby(); } }, "Về sảnh (giữ trận)"),
         h("button", { class: "tf-btn danger", type: "button", onclick: async () => { close(); if (await confirmBox("Rời trận", "Rời trận sẽ tính là hạng 8.", "Rời trận")) { stop(); finishMatch(m, 8); } } }, "Rời trận")));
@@ -789,9 +828,9 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         ghost?.remove(); ghost = null; start = null;
         view.itemTarget = -1;
         if (!dragged) {
-          if (selItem === i) { selItem = -1; refresh(); popup(ui, itemCard(me().items[i])); return; }
+          if (selItem === i) { selItem = -1; refresh(); popup(ui, itemCard(me().items[i], me().items.filter((_, j) => j !== i))); return; }
           selItem = i; refresh();
-          toast(`${ITEMS[me().items[i]].name}: chạm vào tướng để gắn, chạm lần nữa để xem.`, "info", 1800);
+          toast(`${ITEMS[me().items[i]].name}: chạm vào tướng để gắn, chạm lần nữa để xem công thức ghép.`, "info", 1800);
           return;
         }
         const planning = (m.phase === "plan" || m.phase === "augment") && !battle;

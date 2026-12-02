@@ -469,3 +469,32 @@
 /* thanh máu: trừ ngay khi trúng, để lại vệt trắng tụt chậm phía sau (sốc sát thương) */
 .tf-uhud .hp .v { transition: none; }
 .tf-uhud .hp .gh { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #fff; opacity: .92; transition: width .45s cubic-bezier(.3, 0, .6, 1) .22s; }
+
+/* tên chiêu nổi trên đầu khi tung chiêu, chữ trạng thái (choáng, đốt…) */
+.tf-num.spell { font-size: calc(var(--u) * .2); color: #fff3c8; -webkit-text-stroke: 1px #120a04; text-shadow: 0 2px 0 #120a04, 0 0 8px rgba(0, 0, 0, .6); animation: tfSpell 1.3s ease-out forwards; letter-spacing: 0; }
+.tf-num.status { font-size: calc(var(--u) * .17); -webkit-text-stroke: 1px #10080a; text-shadow: 0 2px 0 #10080a; animation: tfSpell 1s ease-out forwards; letter-spacing: 0; }
+@keyframes tfSpell { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); } 22% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; transform: translate(-50%, -90%); } 100% { opacity: 0; transform: translate(-50%, -120%); } }
+
+/* công thức ghép trên thẻ trang bị */
+.tf-combos { margin-top: 10px; display: grid; gap: 4px; max-height: min(52vh, 420px); overflow-y: auto; padding-right: 2px; }
+.tf-combos .hd2 { font-size: 12px; font-weight: 700; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.tf-combos .row { display: grid; grid-template-columns: auto auto auto auto auto 1fr; align-items: center; gap: 4px; padding: 3px 5px; background: rgba(14, 24, 36, .7); border: 1px solid transparent; border-radius: 4px; }
+.tf-combos .row.own { border-color: #c8aa6e; background: rgba(60, 46, 16, .55); }
+.tf-combos .op { color: var(--mute); font-weight: 700; }
+.tf-combos .nm { display: grid; min-width: 0; margin-left: 4px; }
+.tf-combos .nm b { font-size: 13px; }
+.tf-combos .nm small { font-size: 11px; color: #9ad8ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* cài đặt âm thanh */
+.tf-snd { display: grid; gap: 14px; min-width: min(380px, 80vw); }
+.tf-snd h3 { margin: 0; display: flex; align-items: center; gap: 6px; }
+.tf-snd-row { display: grid; grid-template-columns: 90px auto 1fr 44px; align-items: center; gap: 10px; }
+.tf-snd-row .lb { font-weight: 700; }
+.tf-snd-row .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); }
+.tf-snd-row input[type=range] { width: 100%; accent-color: #c8aa6e; }
+.tf-snd-row input[type=range]:disabled { opacity: .35; }
+.tf-tog { min-width: 52px; padding: 5px 10px; border-radius: 999px; border: 1px solid #4a5a66; background: #0e1824; color: #9aa8b4; font-weight: 700; cursor: pointer; }
+.tf-tog.on { background: linear-gradient(180deg, #e8c870, #a8802a); border-color: #f0d79a; color: #1a1004; }
+
+.tf-rcell.hd { background: none; border-color: transparent; cursor: pointer; }
+.tf-rcell.hd:hover { border-color: #c8aa6e; }

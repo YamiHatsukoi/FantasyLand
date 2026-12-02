@@ -265,18 +265,28 @@ export class Actor {
     return hitAt / sp;
   }
   /** Tung chiêu. */
-  cast(fx?: { k: string; o: Record<string, string> }[]) {
-    if (this.dead) return;
-    if (this.quad) { this.atkT = this.beast!.atkT * 1.4; return; }
-    this.rig.play(this.castClip(fx ?? []), { speed: 1.1 });
+  /** Tung chiêu; trả về số giây tới lúc chiêu "ra tay" (đòn chạm / phép bung ra) để FX và sát thương khớp. */
+  cast(fx?: { k: string; w?: string; o: Record<string, string> }[]): number {
+    if (this.dead) return 0;
+    if (this.quad) { this.atkT = this.beast!.atkT * 1.4; return this.atkT * 0.55; }
+    const clip = this.castClip(fx ?? []);
+    const sp = 1.1;
+    this.rig.play(clip, { speed: sp });
     this.flash("#ffffff", 0.5, 3);
+    const def = window.HD2DAnims[clip];
+    const at = def?.hit ? def.hit[0] : def?.castAt ?? (def?.dur ?? 0.5) * 0.45;
+    return Math.max(0.12, Math.min(0.55, at / sp));
   }
+  /** Tên vũ khí (theo Look) hoặc loại thú — view chọn kiểu đạn. */
+  get weaponName(): string { return this.ro?.wep ?? (this.beast === BEAST.phoenix ? "phoenix" : this.beast === BEAST.golem ? "golem" : "beast"); }
   /** Động tác tung chiêu theo hiệu ứng chính: chém mạnh bằng vũ khí, cầu nguyện khi hồi máu / che chắn, dậm khiên khi khiêu khích… */
-  private castClip(fx: { k: string; o: Record<string, string> }[]): string {
+  private castClip(fx: { k: string; w?: string; o: Record<string, string> }[]): string {
     const r = this.ro!, ks = new Set(fx.map((e) => e.k)), has = (k: string) => ks.has(k);
     const A = window.HD2DAnims, ok = (n: string) => (A[n] ? n : "spell");
     const combo = WEAPON_COMBO[r.wep] ?? window.HD2DCombat?.classes?.[r.cls]?.combo ?? [];
     const heavy = combo[combo.length - 1];
+    // đánh quanh mình (chém xoáy, dậm đất quanh người): xoay tròn tại chỗ
+    if (fx.some((e) => e.k === "dmg" && (e.w ?? "").startsWith("me") && (e.o.fx === "ring" || e.o.fx === "slash")) && r.cls !== "staff" && r.cls !== "wand") return ok("spin");
     if (has("summon") || has("revive")) return ok("raise");
     if (has("protect") || (has("heal") && !has("dmg"))) return ok("pray");
     if (has("front") || has("taunt")) return ok("plant");

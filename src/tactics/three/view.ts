@@ -59,6 +59,15 @@ export function benchPos(i: number, enemy = false): THREE.Vector3 {
 }
 
 const rnd = Math.random;
+/** Tốc độ bay (đv / giây) theo loại đạn. */
+const MISSILE_SPEED = { arrow: 24, bolt: 34, orb: 15, fire: 13 } as const;
+/** Chữ hiện trên đầu khi dính trạng thái: [chữ, màu]. */
+const STATUS_LABEL: Record<string, [string, string]> = {
+  stun: ["Choáng!", "#ffe14a"], burn: ["Thiêu đốt", "#ff8a3d"], poison: ["Trúng độc", "#9ad84a"], bleed: ["Chảy máu", "#ff5a4a"],
+  chill: ["Làm chậm", "#8fd8ff"], shred: ["Phá giáp", "#d0a060"], weaken: ["Suy yếu", "#c0a0ff"], blind: ["Mù", "#b0b0c0"],
+  silence: ["Câm lặng", "#c08aff"], mark: ["Đánh dấu", "#ffb0b0"], taunt: ["Khiêu khích!", "#ff7a5a"], stealth: ["Tàng hình", "#c8c8d8"],
+  frenzy: ["Cuồng nộ!", "#ff6a3a"], mirror: ["Phản đòn", "#d08aff"],
+};
 
 export class TacticsView {
   readonly renderer: THREE.WebGLRenderer;
@@ -503,7 +512,7 @@ export class TacticsView {
     const b = this.battle;
     if (!b) return;
     const ev = b.events;
-    this.castNow = false;
+    this.cur = null;
     for (; this.evIndex < ev.length; this.evIndex++) this.onEvent(ev[this.evIndex], b);
     if (this.evIndex > 4000) { ev.splice(0, this.evIndex); this.evIndex = 0; }
   }
@@ -528,21 +537,25 @@ export class TacticsView {
   private onEvent(e: CombatEvent, b: ArenaBattle) {
     switch (e.t) {
       case "attack": {
+        this.cur = null; // sự kiện sau đó là của đòn đánh, không còn thuộc chiêu trước
         const a = this.shownOf(e.from), t = b.fighters.find((x) => x.uid === e.to);
         if (!a || !t) return;
         const src = b.fighters.find((x) => x.uid === e.from);
         const hitIn = a.actor.attack(src ? b.attackSpeed(src) : 1);
         if (e.ranged) {
-          const cls = a.actor.weaponClass;
-          const fire = Math.max(0, hitIn * 0.6);
-          const from0 = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
-          const flight = Math.max(0.12, from0.distanceTo(this.bodyPt(e.to)) * 0.045);
-          // sát thương / thanh máu chỉ đổi khi đạn tới nơi
+          // bắn ra đúng lúc buông dây / bóp cò / vung phép, đạn bay theo loại vũ khí rồi mới trúng
+          const kind = this.missileOf(a.actor.weaponName);
+          const fire = Math.max(0, hitIn);
+          const from0 = new THREE.Vector3(a.px, a.actor.height * 0.62, a.pz);
+          const dist = from0.distanceTo(this.bodyPt(e.to));
+          const flight = Math.max(0.1, dist / MISSILE_SPEED[kind]);
           this.pushLand(e.from, e.to, fire + flight);
           this.later(fire, () => {
-            const from = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
-            const to = () => this.bodyPt(e.to);
-            this.fx.projectile(from, to, e.el, flight, cls === "bow" ? 0.5 : 0.2, cls === "staff");
+            const tp = this.bodyPt(e.to);
+            const from = new THREE.Vector3(a.px, a.actor.height * 0.62, a.pz);
+            from.add(tp.clone().sub(from).setY(0).normalize().multiplyScalar(0.45));
+            const big = a.actor.weaponName === "cannon" || a.star >= 3;
+            this.fx.missile(kind, from, () => this.bodyPt(e.to), e.el, flight, kind === "arrow" ? dist * 0.07 : kind === "bolt" ? 0 : dist * 0.04, big);
           });
         } else {
           // cận chiến: trúng đúng khung chém
@@ -555,7 +568,7 @@ export class TacticsView {
         const s = this.shownOf(e.uid);
         if (!s || e.amount <= 0) return;
         // đòn đánh thường: chờ tới lúc chạm; chiêu: chờ động tác tung ra; sát thương theo thời gian: ngay
-        const wait = e.atk && e.from !== undefined ? this.takeLand(e.from, e.uid) : this.castNow ? 0.28 : 0;
+        const wait = e.atk && e.from !== undefined ? this.takeLand(e.from, e.uid) : this.spellWait(e.from, e.uid, b);
         if (wait > 0.02) {
           const p = (s.pend ??= { amt: 0, abs: 0 });
           p.amt += e.amount; p.abs += e.abs ?? 0;
@@ -573,26 +586,42 @@ export class TacticsView {
       case "heal": {
         const s = this.shownOf(e.uid);
         if (!s || e.amount < 8) return;
-        this.text(new THREE.Vector3(s.px, s.actor.height + 0.3, s.pz), `+${e.amount}`, "heal", false);
-        if (e.amount >= 40) this.fx.heal(new THREE.Vector3(s.px, 0.2, s.pz), 1);
+        this.later(this.cur?.rel ?? 0, () => {
+          this.text(new THREE.Vector3(s.px, s.actor.height + 0.3, s.pz), `+${e.amount}`, "heal", false);
+          if (e.amount >= 40) this.fx.heal(new THREE.Vector3(s.px, 0.2, s.pz), 1);
+        });
         break;
       }
       case "shield": {
         const s = this.shownOf(e.uid);
-        if (s) this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.2);
+        if (s) this.later(this.cur?.rel ?? 0, () => this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.2));
         break;
       }
       case "cast": {
         const s = this.shownOf(e.uid);
         if (!s) return;
-        s.actor.cast(e.spell.fx);
-        this.castNow = true;
+        const rel = s.actor.cast(e.spell.fx);
+        const f = b.fighters.find((x) => x.uid === e.uid);
+        const whirl = e.spell.fx.some((x) => x.k === "dmg" && (x.w ?? "").startsWith("me") && (x.o.fx === "ring" || x.o.fx === "slash"));
+        this.cur = { uid: e.uid, rel, meteor: e.spell.fx.some((x) => x.o.fx === "meteor"), whirl, hex: f ? `${f.x},${f.y}` : "", bolts: new Map() };
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
-        // không hiện tên chiêu: FX + động tác đã đủ (như TFT)
+        // tên chiêu nổi trên đầu để biết tướng vừa dùng chiêu gì
+        this.text(new THREE.Vector3(s.px, s.actor.height + 0.9, s.pz), `${e.spell.icon} ${e.spell.name}`, "spell", false, EL_COL[e.spell.el], false);
+        this.later(rel, () => this.castFx(e, b, big));
         break;
       }
-      case "vfx": this.vfx(e.kind, e.at, e.el, e.radius, e.from); break;
+      case "vfx": {
+        // FX của chiêu bung ra đúng lúc động tác ra tay; chém xoáy quanh mình vẽ thành vòng xoáy
+        const c = this.cur;
+        let kind = e.kind;
+        if (c && c.whirl && (kind === "ring" || kind === "slash") && `${e.at.x},${e.at.y}` === c.hex) kind = "whirl";
+        if (c && kind === "bolt") c.bolts.set(`${e.at.x},${e.at.y}`, 0.22);
+        if (c && c.whirl && kind === "slash") break; // đã có vòng xoáy
+        const d = c?.rel ?? 0;
+        if (d > 0.02) this.later(d, () => this.vfx(kind, e.at, e.el, e.radius, e.from)); else this.vfx(kind, e.at, e.el, e.radius, e.from);
+        break;
+      }
       case "death": {
         const s = this.shownOf(e.uid);
         if (!s) return;
@@ -624,13 +653,85 @@ export class TacticsView {
       case "status": {
         const s = this.shownOf(e.uid);
         if (!s) break;
-        const at = new THREE.Vector3(s.px, s.actor.height * 0.6, s.pz);
-        if (e.s === "shred") this.fx.burstParticles(at, "earth", 10, 3, 0.45, 0.12, 0.5, 6);
-        else if (e.s === "buff") this.fx.rise(new THREE.Vector3(s.px, 0.1, s.pz), "light", 6, 0.5, 1.2, 0.1);
+        this.later(this.cur?.rel ?? 0, () => this.statusFx(s, e.s));
         break;
       }
       case "move": break;
     }
+  }
+
+
+  /** Chiêu đang tung trong lượt sự kiện này: thời điểm ra tay, có thiên thạch / chém xoáy không, ô của người tung, đạn phép. */
+  private cur: { uid: number; rel: number; meteor: boolean; whirl: boolean; hex: string; bolts: Map<string, number> } | null = null;
+  /** Đòn của chiêu chờ bao lâu mới chạm: ra tay + đường bay (đạn phép, thiên thạch rơi). */
+  private spellWait(from: number | undefined, to: number, b: ArenaBattle): number {
+    const c = this.cur;
+    if (!c || from !== c.uid) return 0;
+    const t = b.fighters.find((x) => x.uid === to);
+    const fly = t ? c.bolts.get(`${t.x},${t.y}`) : undefined;
+    return c.rel + (fly ?? (c.meteor ? 0.42 : 0.04));
+  }
+  /** Loại đạn theo vũ khí. */
+  private missileOf(w: string): "arrow" | "bolt" | "orb" | "fire" {
+    if (w === "bow" || w === "spear" || w === "trident") return "arrow";
+    if (w === "crossbow" || w === "gun" || w === "cannon" || w === "golem" || w === "dagger" || w === "daggers") return "bolt";
+    if (w === "phoenix") return "fire";
+    return "orb";
+  }
+  /** Tên hiệu ứng trên đầu (một lần mỗi ~0,5 s mỗi tướng cho khỏi rối). */
+  private lastLabel = new Map<string, number>();
+  private label(s: Shown, t: string, color: string) {
+    const k = s.key, now = this.time;
+    if ((this.lastLabel.get(k) ?? -9) > now - 0.5) return;
+    this.lastLabel.set(k, now);
+    this.text(new THREE.Vector3(s.px, s.actor.height + 0.55, s.pz), t, "status", false, color, false);
+  }
+  /** Hình + chữ của trạng thái vừa dính (choáng, đốt, độc, làm chậm…). */
+  private statusFx(s: Shown, st: string) {
+    const at = new THREE.Vector3(s.px, s.actor.height * 0.6, s.pz), feet = new THREE.Vector3(s.px, 0.1, s.pz);
+    const L = STATUS_LABEL[st];
+    if (L) this.label(s, L[0], L[1]);
+    switch (st) {
+      case "shred": this.fx.burstParticles(at, "earth", 10, 3, 0.45, 0.12, 0.5, 6); break;
+      case "buff": case "frenzy": this.fx.powerUp(feet, st === "frenzy" ? "fire" : "light"); break;
+      case "stun": this.fx.star(new THREE.Vector3(s.px, s.actor.height + 0.3, s.pz), "lightning", 1); this.fx.burstParticles(at, "lightning", 6, 1.5, 0.4, 0.1, 0.6, 2); break;
+      case "burn": this.fx.burstParticles(at, "fire", 10, 1.6, 0.6, 0.16, 1.3, -1); break;
+      case "poison": this.fx.burstParticles(at, "poison", 10, 1.3, 0.7, 0.16, 1, -0.5); break;
+      case "bleed": this.fx.burstParticles(at, "fire", 6, 1.8, 0.4, 0.1, 0.3, 6); break;
+      case "chill": this.fx.spikes(new THREE.Vector3(s.px, 0, s.pz), "ice", 0.6); break;
+      case "taunt": this.fx.shout(new THREE.Vector3(s.px, 0, s.pz), HEX * 1.2); break;
+      case "stealth": this.fx.smoke(new THREE.Vector3(s.px, 0, s.pz)); break;
+      case "mirror": this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.6); this.fx.rise(feet, "arcane", 6, 0.5, 1.6); break;
+      case "silence": case "blind": case "weaken": case "mark": this.fx.burstParticles(at.setY(s.actor.height + 0.2), "dark", 6, 1, 0.5, 0.12, 0.5, 0); break;
+    }
+  }
+  /** Hình theo từng loại hiệu ứng của chiêu (lúc ra tay), cho những chiêu không có đạn / vùng riêng. */
+  private castFx(e: Extract<CombatEvent, { t: "cast" }>, b: ArenaBattle, big: boolean) {
+    const s = this.shownOf(e.uid);
+    if (!s) return;
+    const el = e.spell.el, me = new THREE.Vector3(s.px, 0, s.pz);
+    const ks = new Set(e.spell.fx.map((x) => x.k));
+    const has = (...k: string[]) => k.some((x) => ks.has(x));
+    const visual = e.spell.fx.some((x) => x.k === "dmg" || x.k === "zone" || x.k === "chain");
+    const allies = e.targets.map((u) => this.shownOf(u)).filter((x): x is Shown => !!x);
+    const foesHit = allies.filter((x) => x.hud.classList.contains("foe") !== s.hud.classList.contains("foe"));
+    const friends = allies.filter((x) => !foesHit.includes(x));
+    if (has("buff", "as", "ad", "ap", "amp", "crit", "armor", "dodge", "vamp", "dr", "range", "empower", "stack", "transform", "unstop")) {
+      for (const t of friends.length ? friends : [s]) this.fx.powerUp(new THREE.Vector3(t.px, 0.1, t.pz), el);
+    }
+    if (has("heal", "hpct", "revive")) for (const t of friends) this.fx.heal(new THREE.Vector3(t.px, 0.2, t.pz), 1.2);
+    if (has("protect")) for (const t of friends) this.fx.shield(new THREE.Vector3(t.px, 0, t.pz), 1.4);
+    if (has("cleanse")) for (const t of friends) this.fx.column(new THREE.Vector3(t.px, 0, t.pz), "light", 3);
+    if (has("mana")) for (const t of friends) this.fx.rise(new THREE.Vector3(t.px, 0.1, t.pz), "water", 8, 0.4, 2);
+    if (has("dash", "blink", "leap", "knock", "pull", "swap")) {
+      const f = b.fighters.find((x) => x.uid === e.uid);
+      if (f?.moveFrom) this.fx.dashTrail(hexPos(f.moveFrom.x, f.moveFrom.y), hexPos(f.x, f.y), el);
+      if (has("blink")) this.fx.smoke(me, 10);
+    }
+    if (has("steal", "exec", "sunder", "hurt") && !visual) for (const t of foesHit) this.fx.slash(new THREE.Vector3(t.px, t.actor.height * 0.55, t.pz), el, 2, true);
+    // chiêu chỉ gây hiệu ứng lên địch (khống chế, độc…) mà không có đạn / vùng: dấu phép dưới chân từng đích
+    if (!visual && foesHit.length) for (const t of foesHit) this.fx.mark(new THREE.Vector3(t.px, 0, t.pz), el);
+    if (big && visual) this.shake = Math.max(this.shake, 0.08);
   }
 
   /** Đòn chạm tới nơi: lúc này mới có số, tia lửa, nhoáng đỏ (thanh máu theo `pend`). */
@@ -650,7 +751,6 @@ export class TacticsView {
     if (q && !q.length) this.land.delete(`${from}>${to}`);
     return at === undefined ? 0 : Math.max(0, at - this.time);
   }
-  private castNow = false;
   private landHit(s: Shown, e: Extract<CombatEvent, { t: "hit" }>) {
     s.actor.hurt(e.crit || e.amount > 300);
     this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
@@ -665,11 +765,12 @@ export class TacticsView {
     switch (kind) {
       case "ring": this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.6); if (radius >= 2) this.shake = Math.max(this.shake, 0.15); break;
       case "meteor": this.fx.meteor(p, el, r, () => { this.shake = Math.max(this.shake, 0.22); }); break;
-      case "bolt": if (fp) this.fx.projectile(fp.setY(1.2), () => p.clone().setY(1), el, 0.22, 0.3, true); break;
+      case "bolt": if (fp) this.fx.missile("orb", fp.setY(1.2), () => p.clone().setY(1), el, 0.22, 0.3, true); break;
+      case "whirl": this.fx.whirl(p, el, Math.max(1, radius) * HEX * 0.85); this.shake = Math.max(this.shake, 0.1); break;
       case "chain": if (fp) this.fx.zap(fp.setY(1.1), p.clone().setY(1.1), el); break;
       case "beam": if (fp) { const dir = p.clone().sub(fp).setY(0).normalize(); this.fx.beam(fp.clone().setY(1), fp.clone().addScaledVector(dir, HEX * 6).setY(1), el); } break;
       case "slash": this.fx.slash(p.clone().setY(1.1), el, 2.2, true); break;
-      case "volley": for (let i = 0; i < 8; i++) { const a = rnd() * Math.PI * 2, rr = rnd() * r; const to = p.clone().add(new THREE.Vector3(Math.cos(a) * rr, 0.1, Math.sin(a) * rr)); this.later(i * 0.04, () => this.fx.projectile(to.clone().add(new THREE.Vector3(-2, 9, 2.5)), () => to, el, 0.32, 0, false)); } break;
+      case "volley": for (let i = 0; i < 8; i++) { const a = rnd() * Math.PI * 2, rr = rnd() * r; const to = p.clone().add(new THREE.Vector3(Math.cos(a) * rr, 0.1, Math.sin(a) * rr)); this.later(i * 0.04, () => this.fx.missile("arrow", to.clone().add(new THREE.Vector3(-2, 9, 2.5)), () => to, el, 0.32, 0, false)); } break;
       case "pillar": this.fx.column(p, el, 6); break;
       case "zone": this.fx.zone(p, el, r, 2.2); break;
       case "swap": if (fp) { this.fx.burstParticles(fp.setY(0.8), el, 10, 1.6); this.fx.burstParticles(p.clone().setY(0.8), el, 10, 1.6); } break;
@@ -680,15 +781,16 @@ export class TacticsView {
   }
 
   /** Số bay lên (sát thương, hồi máu…). */
-  private text(at: THREE.Vector3, t: string, kind: string, big: boolean) {
+  private text(at: THREE.Vector3, t: string, kind: string, big: boolean, color?: string, jitter = true) {
     const el = document.createElement("div");
     el.className = `tf-num ${kind} ${big ? "big" : ""}`;
     el.textContent = t;
+    if (color) el.style.color = color;
     const c = this.project(at);
-    el.style.left = `${c.x + (rnd() - 0.5) * 26}px`;
+    el.style.left = `${c.x + (jitter ? (rnd() - 0.5) * 26 : 0)}px`;
     el.style.top = `${c.y}px`;
     this.hudLayer.append(el);
-    setTimeout(() => el.remove(), big ? 900 : 700);
+    setTimeout(() => el.remove(), kind === "spell" ? 1300 : kind === "status" ? 1000 : big ? 900 : 700);
   }
 
   // ------------------------------------------------------------ mỗi khung

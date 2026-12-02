@@ -92,6 +92,7 @@ export type CombatEvent =
   | { t: "move"; uid: number }
   | { t: "loot"; uid: number; kind: "gold" | "xp" | "roll"; n: number };
 
+type CastEv = Extract<CombatEvent, { t: "cast" }>;
 interface Pending { at: number; fn: () => void }
 
 const EL_OF_ORIGIN: Record<string, Element> = { o_fire: "fire", o_ice: "ice", o_water: "water", o_earth: "earth", o_wind: "wind", o_poison: "poison", o_lightning: "lightning", o_light: "light", o_dark: "dark", o_arcane: "arcane" };
@@ -749,9 +750,12 @@ export class ArenaBattle {
     if (!f.alive) return;
     const sp = f.unit.spell;
     f.casts++;
-    const { targets, at } = this.runSpell(f, sp.twist === "overload" && f.casts % 3 === 0 ? 2 : 1);
     // every-attack passives are too frequent for a banner
-    if (why !== "attack") this.events.push({ t: "cast", uid: f.uid, spell: sp, targets: [...targets], at });
+    // sự kiện tung chiêu đi TRƯỚC các đòn của chiêu (view canh giờ FX / sát thương theo nó), đích điền sau
+    const ev: CastEv = { t: "cast", uid: f.uid, spell: sp, targets: [], at: undefined };
+    if (why !== "attack") this.events.push(ev);
+    const { targets, at } = this.runSpell(f, sp.twist === "overload" && f.casts % 3 === 0 ? 2 : 1);
+    ev.targets = [...targets]; ev.at = at;
   }
 
   /** Stats a unit has earned for good in earlier rounds. */
@@ -785,14 +789,18 @@ export class ArenaBattle {
     if (sp.twist === "growth") mult *= 1 + 0.15 * (f.casts - 1);
     if (sp.twist === "overload" && f.casts % 3 === 0) mult *= 2;
     const foes = sp.twist === "refund" ? this.enemies(f).length : 0;
+    const ev: CastEv = { t: "cast", uid: f.uid, spell: sp, targets: [], at: undefined };
+    this.events.push(ev);
     const { targets, at } = this.runSpell(f, mult);
+    ev.targets = [...targets]; ev.at = at;
     if (sp.twist === "refund") f.mana = Math.min(f.maxMana - 1, f.mana + f.maxMana * 0.4 * Math.max(0, foes - this.enemies(f).length));
     if (sp.twist === "haste") f.mana = Math.min(f.maxMana - 1, f.mana + f.maxMana * 0.25);
-    this.events.push({ t: "cast", uid: f.uid, spell: sp, targets: [...targets], at });
     if (sp.twist === "echo") this.pending.push({ at: this.time + 1.5, fn: () => {
       if (!f.alive || !this.enemies(f).length) return;
+      const ev2: CastEv = { t: "cast", uid: f.uid, spell: sp, targets: [], at: undefined };
+      this.events.push(ev2);
       const r = this.runSpell(f, mult * 0.4);
-      this.events.push({ t: "cast", uid: f.uid, spell: sp, targets: [...r.targets], at: r.at });
+      ev2.targets = [...r.targets]; ev2.at = r.at;
     } });
   }
 

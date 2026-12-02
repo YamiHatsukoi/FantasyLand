@@ -25,6 +25,8 @@ const PAL: Record<string, string[]> = {
   arcane: ["#ffe8ff", "#e8a8ff", "#b060f0", "#6a2aa8"],
   physical: ["#ffffff", "#fff0d8", "#f0c890", "#a87840"],
   heal: ["#f0fff0", "#a8ffb0", "#50d870", "#208a40"],
+  smoke: ["#d8d4e0", "#9a96a8", "#66627a", "#3a3648"],
+  taunt: ["#fff0e0", "#ff9a6a", "#e04a2a", "#8a1a10"],
 };
 export const fxPal = (el: string) => PAL[el] ?? PAL.physical;
 
@@ -210,7 +212,8 @@ export class FxSystem {
     const p = fxPal(el);
     (mat.uniforms.pal.value as THREE.Color[]).forEach((c, i) => c.set(p[i]));
     mat.uniforms.op.value = 1; mat.uniforms.erode.value = 0; mat.uniforms.boost.value = 1;
-    m.visible = true; m.rotation.set(0, 0, 0); m.scale.setScalar(1);
+    m.visible = true; m.rotation.set(0, 0, 0); m.quaternion.identity(); m.scale.setScalar(1);
+    m.userData.noGrow = false; m.userData.noFade = false; m.userData.roll = 0;
     this.scene.add(m);
     return { m, mat };
   }
@@ -316,6 +319,115 @@ export class FxSystem {
       end: () => { this.blast(at, el, radius, 1); onImpact(); },
     });
   }
+
+  // ------------------------------------------------------------ đạn đạo
+  private tmpM = new THREE.Matrix4();
+  /** Dựng tấm hình nằm dọc đoạn a→b, mặt luôn hướng về máy quay (vệt đạn, vệt kéo). */
+  private along(m: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3, width: number) {
+    const dir = b.clone().sub(a), len = dir.length();
+    if (len < 1e-4) { m.scale.set(1e-3, 1e-3, 1); return; }
+    dir.divideScalar(len);
+    const mid = a.clone().lerp(b, 0.5);
+    const toCam = this.camera.position.clone().sub(mid).normalize();
+    const y = new THREE.Vector3().crossVectors(toCam, dir);
+    if (y.lengthSq() < 1e-6) y.set(0, 1, 0);
+    y.normalize();
+    const z = new THREE.Vector3().crossVectors(dir, y);
+    m.position.copy(mid);
+    m.quaternion.setFromRotationMatrix(this.tmpM.makeBasis(dir, y, z));
+    m.scale.set(len, width, 1);
+  }
+  private arrowGeo: { shaft: THREE.BufferGeometry; head: THREE.BufferGeometry; fl: THREE.BufferGeometry } | null = null;
+  private arrowMats: THREE.Material[] = [];
+  /** Mũi tên 3D thật (thân gỗ, mũi sắt, lông đuôi), mũi chỉ theo +Z. */
+  private arrowMesh(): THREE.Group {
+    const pool = this.pools.get("arrow") ?? [];
+    this.pools.set("arrow", pool);
+    const old = pool.pop() as THREE.Group | undefined;
+    if (old) { old.visible = true; this.scene.add(old); return old; }
+    if (!this.arrowGeo) {
+      const shaft = new THREE.CylinderGeometry(0.025, 0.025, 0.9, 5); shaft.rotateX(Math.PI / 2);
+      const head = new THREE.ConeGeometry(0.07, 0.2, 5); head.rotateX(Math.PI / 2); head.translate(0, 0, 0.53);
+      const fl = new THREE.PlaneGeometry(0.16, 0.22); fl.rotateY(Math.PI / 2); fl.translate(0, 0, -0.36);
+      this.arrowGeo = { shaft, head, fl };
+      this.arrowMats = [
+        new THREE.MeshBasicMaterial({ color: "#8a5a2a" }),
+        new THREE.MeshBasicMaterial({ color: "#e8ecf4" }),
+        new THREE.MeshBasicMaterial({ color: "#f4f0e8", side: THREE.DoubleSide }),
+      ];
+    }
+    const g = new THREE.Group();
+    const G = this.arrowGeo;
+    g.add(new THREE.Mesh(G.shaft, this.arrowMats[0]), new THREE.Mesh(G.head, this.arrowMats[1]));
+    const f1 = new THREE.Mesh(G.fl, this.arrowMats[2]), f2 = new THREE.Mesh(G.fl, this.arrowMats[2]);
+    f2.rotation.z = Math.PI / 2;
+    g.add(f1, f2);
+    g.userData.pool = "arrow";
+    g.scale.setScalar(1.25);
+    this.scene.add(g);
+    return g;
+  }
+  /**
+   * Đạn của đòn đánh / chiêu theo loại vũ khí:
+   *  arrow = mũi tên 3D bay vòng cung, vệt gió trắng phía sau; bolt = đạn nỏ / súng thẳng tắp, vệt sáng dài;
+   *  orb = cầu phép rực sáng kéo vệt màu nguyên tố, hạt xoắn quanh; fire = cầu lửa (phượng hoàng).
+   * Bay đúng `dur` giây rồi gọi onHit đúng lúc chạm.
+   */
+  missile(kind: "arrow" | "bolt" | "orb" | "fire", from: THREE.Vector3, to: () => THREE.Vector3, el: string, dur: number, arc: number, big = false, onHit?: () => void) {
+    const start = from.clone();
+    const path = (k: number) => { const p = start.clone().lerp(to(), k); p.y += Math.sin(k * Math.PI) * arc; return p; };
+    const pal = fxPal(kind === "fire" ? "fire" : el);
+    // vệt kéo phía sau (nằm dọc đường bay)
+    const trail = this.quad("beam", kind === "arrow" ? "physical" : kind === "fire" ? "fire" : el);
+    trail.m.userData.noGrow = true; trail.m.userData.noFade = true;
+    trail.mat.uniforms.op.value = kind === "arrow" ? 0.45 : 0.75;
+    const tailK = kind === "arrow" ? 0.22 : kind === "bolt" ? 0.35 : 0.3;
+    const width = kind === "arrow" ? 0.12 : kind === "bolt" ? (big ? 0.26 : 0.16) : big ? 0.55 : 0.38;
+    let head: THREE.Object3D;
+    let headMat: THREE.ShaderMaterial | undefined;
+    if (kind === "arrow") head = this.arrowMesh();
+    else {
+      const q = this.quad(kind === "bolt" ? "star" : "orb", kind === "fire" ? "fire" : el);
+      head = q.m; headMat = q.mat;
+      q.m.userData.noGrow = true; q.m.userData.noFade = true;
+      q.mat.uniforms.boost.value = 1.3;
+    }
+    head.position.copy(start);
+    const hs = kind === "bolt" ? (big ? 0.7 : 0.5) : big ? 1.0 : 0.72;
+    let spin = Math.random() * 6;
+    const land = () => {
+      const at = to();
+      if (kind === "arrow") { this.burstParticles(at, "physical", 4, 1.6, 0.3, 0.09, 0.5, 3); this.star(at, "physical", 0.55); }
+      else if (kind === "bolt") { this.burstParticles(at, el, 6, 2.2, 0.3, 0.1, 0.5, 3); this.star(at, el, big ? 1 : 0.7); }
+      else {
+        const b = this.quad("burst", kind === "fire" ? "fire" : el);
+        b.m.position.copy(at); b.m.userData.roll = Math.random() * 3;
+        this.live(b.m, b.mat, 0.28, { size: big ? 1.5 : 1.0, op: 0.85, face: true });
+        this.burstParticles(at, kind === "fire" ? "fire" : el, big ? 10 : 6, 2, 0.4, 0.12, 0.7, 3);
+        this.flash(at, kind === "fire" ? "fire" : el, big ? 0.6 : 0.35, 0.18);
+      }
+      onHit?.();
+    };
+    this.lives.push({
+      obj: head, mat: headMat, t: 0, max: dur, face: kind !== "arrow",
+      tick: (k, dt) => {
+        const p = path(k);
+        if (kind === "arrow") { const ahead = path(Math.min(1, k + 0.04)); if (ahead.distanceToSquared(p) > 1e-8) head.lookAt(ahead.add(ahead.clone().sub(p).multiplyScalar(5))); }
+        else { spin += dt * 9; head.userData.roll = spin; head.scale.setScalar(hs * (1 + Math.sin(spin * 2.3) * 0.12)); }
+        head.position.copy(p);
+        this.along(trail.m, path(Math.max(0, k - tailK)), p, width);
+        // hạt bám theo: phép xoắn quanh đường bay, lửa rơi tàn, mũi tên chỉ lác đác
+        if (kind === "orb" || kind === "fire") {
+          if (this.quality > 0 || Math.random() < 0.5) {
+            const o = new THREE.Vector3(Math.cos(spin) * 0.18, Math.sin(spin) * 0.18, Math.sin(spin * 0.7) * 0.18);
+            this.parts.add(p.clone().add(o), new THREE.Vector3(0, kind === "fire" ? 0.6 : 0.15, 0), this.tmpC.set(pal[Math.random() < 0.5 ? 1 : 2]), big ? 0.24 : 0.17, 0.35);
+          }
+        } else if (kind === "bolt" && Math.random() < 0.5) this.parts.add(p, new THREE.Vector3(), this.tmpC.set(pal[1]), 0.1, 0.18);
+      },
+      end: () => { this.release(trail.m); land(); },
+    });
+  }
+
   /** Đạn bay: lõi pixel + vệt hạt. Gọi `hit` khi tới. */
   projectile(from: THREE.Vector3, to: () => THREE.Vector3, el: string, dur: number, arc: number, big = false, onHit?: () => void) {
     const { m, mat } = this.quad("orb", el);
@@ -422,6 +534,71 @@ export class FxSystem {
     this.burstParticles(at.clone().setY(0.3), "physical", 10, 1.6, 0.6, 0.18, 0.4, 3);
     this.rise(at, ally ? "ice" : "dark", 8, 0.3, 2.2, 0.12);
   }
+  // ------------------------------------------------------------ hình của chiêu (cho dễ nhận ra chiêu làm gì)
+  /** Chém xoáy: hai vệt lưỡi kiếm nằm ngang quay vòng quanh người + bụi văng ra theo vòng. */
+  whirl(at: THREE.Vector3, el: string, radius: number, dur = 0.6) {
+    for (let i = 0; i < 2; i++) {
+      const { m, mat } = this.quad("crescent", el);
+      m.position.copy(at).setY(0.9 + i * 0.12);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = i * Math.PI;
+      const sz = radius * 2.1;
+      m.userData.noGrow = true;
+      m.scale.setScalar(sz * 0.5);
+      this.live(m, mat, dur, { size: sz, op: 0.9, flat: true, tick: (k, dt) => { m.rotation.z -= dt * 16; m.scale.setScalar(sz * (0.55 + 0.45 * Math.min(1, k * 3))); } });
+    }
+    const { m, mat } = this.quad("ring", el);
+    m.position.copy(at).setY(0.12); m.rotation.x = -Math.PI / 2;
+    this.live(m, mat, dur * 0.8, { size: radius * 2.4, op: 0.55, flat: true });
+    // bụi văng tiếp tuyến theo vòng xoáy
+    const n = this.quality === 2 ? 16 : 8, p = fxPal(el);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, r = radius * 0.9;
+      const pos = at.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.5 + Math.random() * 0.6, Math.sin(a) * r));
+      this.parts.add(pos, new THREE.Vector3(-Math.sin(a) * 4, 0.4, Math.cos(a) * 4), this.tmpC.set(p[1 + (i % 2)]), 0.16, 0.4, 1);
+    }
+    this.dust(at, 8);
+    this.flash(at, el, 0.6, 0.3);
+  }
+  /** Cường hoá (tăng tốc đánh, sát thương, giáp…): cột sáng mảnh + hạt bốc lên + vòng dưới chân. */
+  powerUp(at: THREE.Vector3, el: string) {
+    const { m, mat } = this.quad("column", el);
+    m.position.copy(at).setY(1.2);
+    m.userData.noGrow = true;
+    this.live(m, mat, 0.55, { size: 1, op: 0.55, face: true, tick: (k) => m.scale.set(0.9 * (1 - k * 0.6), 2.4 + k * 0.8, 1) });
+    this.rise(at, el, 10, 0.5, 2.6, 0.13);
+    const r = this.quad("ring", el);
+    r.m.position.copy(at).setY(0.1); r.m.rotation.x = -Math.PI / 2;
+    this.live(r.m, r.mat, 0.45, { size: 2, op: 0.6, flat: true });
+  }
+  /** Khiêu khích: hai vòng đỏ dội ra từ người + loé đỏ. */
+  shout(at: THREE.Vector3, radius = 2.4) {
+    for (let i = 0; i < 2; i++) {
+      const { m, mat } = this.quad("ring", "taunt");
+      m.position.copy(at).setY(0.9); m.rotation.x = -Math.PI / 2;
+      this.lives.push({ obj: m, mat, t: -i * 0.15, max: 0.5, grow: [0.5, radius * 2 * (1 + i * 0.4)], flat: true });
+      mat.uniforms.op.value = 0.75; m.userData.op = 0.75;
+    }
+    this.star(at.clone().setY(1.6), "taunt", 1.1);
+    this.flash(at, "fire", 0.5, 0.25);
+  }
+  /** Khói (tàng hình, biến mất / hiện ra). */
+  smoke(at: THREE.Vector3, n = 14) { this.burstParticles(at.clone().setY(0.6), "smoke", n, 1.4, 0.8, 0.4, 0.5, -0.5); }
+  /** Vệt lướt (lướt tới, dịch chuyển, kéo / đẩy). */
+  dashTrail(a: THREE.Vector3, b: THREE.Vector3, el: string) {
+    const { m, mat } = this.quad("beam", el);
+    m.userData.noGrow = true;
+    this.along(m, a.clone().setY(0.8), b.clone().setY(0.8), 0.9);
+    this.live(m, mat, 0.35, { size: 1, op: 0.55 });
+    for (let i = 0; i < 6; i++) this.burstParticles(a.clone().lerp(b, i / 6).setY(0.5), el, 1, 0.8, 0.35, 0.14, 0.5, 1);
+  }
+  /** Dấu xuống trúng mục tiêu bị chiêu nhắm tới (chiêu không có đạn / vùng riêng). */
+  mark(at: THREE.Vector3, el: string) {
+    const { m, mat } = this.quad("rune", el);
+    m.position.copy(at).setY(0.12); m.rotation.x = -Math.PI / 2;
+    this.live(m, mat, 0.5, { size: 1.8, op: 0.6, flat: true, tick: (_k, dt) => { m.rotation.z -= dt * 4; } });
+    this.burstParticles(at.clone().setY(1), el, 6, 1.4, 0.4, 0.13, 0.7, 2);
+  }
   dust(at: THREE.Vector3, n = 8) { this.burstParticles(at.clone().setY(0.15), "earth", n, 1.4, 0.5, 0.2, 0.3, 2); }
 
   // ------------------------------------------------------------ mỗi khung
@@ -438,7 +615,7 @@ export class FxSystem {
         const sz = L.grow[0] + (L.grow[1] - L.grow[0]) * kf;
         L.obj.scale.set(sz, sz, sz);
       }
-      if (L.mat) {
+      if (L.mat && !L.obj.userData.noFade) {
         L.mat.uniforms.boost.value = k < 0.25 ? 1 + 0.5 * (1 - k / 0.25) : 1;
         const er = k > 0.55 ? (k - 0.55) / 0.45 : 0;
         L.mat.uniforms.erode.value = er * 0.95;
