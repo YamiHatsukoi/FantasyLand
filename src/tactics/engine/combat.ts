@@ -56,6 +56,9 @@ export interface Fighter {
   alive: boolean; summoned: boolean; decoy: boolean;
   // timers (absolute battle time)
   stun: number; chill: number; chillV: number; shred: number; weaken: number; blind: number; silence: number; mark: number; griev: number;
+  /** (chiêu mới) khiên một hướng, giảm sát thương nhận, tầm cộng thêm, cường hoá đòn đánh, gánh đòn thay đồng minh */
+  frontT?: number; frontV?: number; drT?: number; drV?: number; rangeT?: number; rangeV?: number;
+  empN?: number; empP?: number; empDot?: string; empCast?: number; protT?: number; protV?: number; protBy?: number;
   ccImmune: number; taunt: number; stealth: number; mirror: number; frenzy: number; haste: number; hasteV: number; critUp: number; rally: number; rallyV: number;
   guard: number; guardV: number;
   ref?: number; perm: Record<string, number>; struck: number;
@@ -388,19 +391,20 @@ export class ArenaBattle {
     }
     f.target = tg?.uid ?? null;
     if (!tg) return;
-    if (dist(f, tg) <= f.range) {
+    const rng = f.range + (f.rangeT && f.rangeT > this.time ? f.rangeV ?? 0 : 0);
+    if (dist(f, tg) <= rng) {
       if (f.moveFrom) return; // finish the step first
       f.atkTimer -= DT;
       if (f.atkTimer <= 0) { f.atkTimer += 1 / this.effAs(f); this.attack(f, tg); }
     } else if (!f.moveFrom) {
       const blocked = (x: number, y: number) => this.occupied(x, y);
-      let next = stepToward(f, tg, f.range, blocked);
+      let next = stepToward(f, tg, rng, blocked);
       if (!next) {
         // no way through to this one: go for the nearest enemy that can be reached (or hit from here)
         const others = this.enemies(f).filter((e) => e !== tg && e.stealth <= t && !e.decoy).sort((a, b) => dist(a, f) - dist(b, f));
         for (const e of others) {
-          if (dist(f, e) <= f.range) { f.target = e.uid; return; } // attack it from the next tick
-          const n = stepToward(f, e, f.range, blocked);
+          if (dist(f, e) <= rng) { f.target = e.uid; return; } // attack it from the next tick
+          const n = stepToward(f, e, rng, blocked);
           if (n) { f.target = e.uid; next = n; break; }
         }
       }
@@ -422,6 +426,17 @@ export class ArenaBattle {
       let dmg = f.ad * (crit ? f.critDmg : 1);
       const dealt = this.damage(f, tg, dmg, "phys", { crit, attack: true });
       this.onHit(f, tg, crit, dealt);
+      // đòn đánh được cường hoá (chiêu "empower"): thêm sát thương chiêu, có thể kèm độc / chảy máu / choáng
+      if ((f.empN ?? 0) > 0 && tg.alive) {
+        f.empN!--;
+        const was = f.castMult; f.castMult = f.empCast ?? was;
+        this.spellHit(f, tg, f.empP ?? 0);
+        if (f.empDot === "poison" || f.empDot === "burn" || f.empDot === "bleed") { this.addDot(tg, f.empDot, this.spellPower(f, (f.empP ?? 0) * 0.6).amt / 3, 3, f); if (f.empDot === "poison") tg.griev = this.time + 3; }
+        else if (f.empDot === "stun") this.debuff(tg, "stun", 0.4, f);
+        else if (f.empDot === "shred") this.debuff(tg, "shred", 3, f);
+        f.castMult = was;
+        this.events.push({ t: "vfx", kind: "slash", at: { x: tg.x, y: tg.y }, el: f.unit.spell.el, radius: 0, from: { x: f.x, y: f.y } });
+      }
       const pv = f.unit.spell.passive;
       if (pv?.startsWith("attack") && f.alive && f.attacks % Number(pv.slice(6) || 1) === 0) this.trigger(f, pv);
     };
@@ -464,6 +479,11 @@ export class ArenaBattle {
   damage(src: Fighter, tg: Fighter, raw: number, kind: "phys" | "magic" | "true", o: { crit?: boolean; attack?: boolean; spell?: boolean; dot?: boolean; pierce?: boolean } = {}): number {
     if (!tg.alive || raw <= 0) return 0;
     const t = this.time;
+    // gánh đòn: một phần sát thương chuyển sang người bảo hộ (chiêu "protect")
+    if ((tg.protT ?? 0) > t && !(o as { redirect?: boolean }).redirect) {
+      const p = this.byUid(tg.protBy ?? null);
+      if (p && p.alive && p !== tg) { const part = raw * (tg.protV ?? 0); raw -= part; this.damage(src, p, part, kind, { ...o, redirect: true } as typeof o); }
+    }
     let dmg = raw * src.amp * (src.ampT > t ? 1 + src.ampV : 1) * (src.weaken > t ? 0.75 : 1) * (tg.mark > t ? 1.2 : 1);
     if (src.fxs.has("titans")) dmg *= 1 + src.stacks * 0.02 + (src.stacks >= 25 ? 0.1 : 0);
     if (src.fxs.has("giantslayer") && (tg.unit.role === "tank" || tg.unit.role === "brute")) dmg *= 1.15;
@@ -482,6 +502,14 @@ export class ArenaBattle {
       dmg *= 100 / (100 + Math.max(0, res));
     }
     dmg *= 1 - tg.reduce;
+    // giảm sát thương nhận vào (buff "dr")
+    if ((tg.drT ?? 0) > t) dmg *= 1 - Math.min(0.8, tg.drV ?? 0);
+    // khiên một hướng (chiêu "front"): chặn sát thương đến từ phía trước (phía mục tiêu / phía quân địch)
+    if ((tg.frontT ?? 0) > t && src !== tg) {
+      const aim = this.byUid(tg.target ?? null);
+      const fx = aim ? aim.x - tg.x : 0, fy = aim ? aim.y - tg.y : tg.side === 0 ? -1 : 1;
+      if ((src.x - tg.x) * fx + (src.y - tg.y) * fy > 0) dmg *= 1 - (tg.frontV ?? 0);
+    }
     // Thạch Giáp: độ bền (cả sát thương chuẩn), gấp rưỡi khi dưới 50% máu
     if (tg.traits.o_earth) dmg *= 1 - Math.min(0.6, tg.traits.o_earth * (tg.hp < tg.maxHp * 0.5 ? 1.5 : 1));
     // Băng Giá: thêm 20% sát thương lên mục tiêu đang bị đóng băng
@@ -627,8 +655,10 @@ export class ArenaBattle {
   }
 
   /** One spell hit: damage, then the caster's on-hit traits and items. */
-  private spellHit(f: Fighter, tg: Fighter, mult: number, o: { type?: string; pierce?: boolean; ls?: number } = {}) {
+  private spellHit(f: Fighter, tg: Fighter, mult: number, o: { type?: string; pierce?: boolean; ls?: number; miss?: number } = {}) {
     if (!tg.alive || !f.alive) return 0;
+    // càng mất nhiều máu càng đau (dmg ... miss=F)
+    if (o.miss) mult *= 1 + o.miss * (1 - tg.hp / tg.maxHp);
     const sp = f.unit.spell;
     const { amt, crit } = this.spellPower(f, mult);
     const kind = o.type === "t" ? "true" : o.type === "m" ? "magic" : o.type === "p" ? "phys" : sp.trueDmg ? "true" : sp.physical ? "phys" : "magic";
@@ -678,6 +708,7 @@ export class ArenaBattle {
       case "far": base = [...pool].sort((a, b) => dist(b, f) - dist(a, f)).slice(0, p.n); break;
       case "low": base = [...pool].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, p.n); break;
       case "high": base = [...pool].sort((a, b) => b.maxHp - a.maxHp).slice(0, p.n); break;
+      case "mana": base = [...pool].sort((a, b) => b.mana / Math.max(1, b.maxMana) - a.mana / Math.max(1, a.maxMana)).slice(0, p.n); break;
       case "carry": base = [...pool].sort((a, b) => b.dealt - a.dealt || b.ad + b.ap - a.ad - a.ap).slice(0, p.n); break;
       case "back": base = [...pool].sort((a, b) => (f.side === 0 ? a.y - b.y : b.y - a.y) || dist(b, f) - dist(a, f)).slice(0, p.n); break;
       case "rand": {
@@ -695,6 +726,14 @@ export class ArenaBattle {
       }
       case "all": return { list: all, at: { x: 3, y: f.side === 0 ? 1 : ROWS - 2 } };
       case "line": return { list: tgt ? this.lineFrom(f, tgt) : [], at: tgt ? hexOf(tgt) : null };
+      case "lane": return { list: tgt ? this.lineFrom(f, tgt, 14) : [], at: tgt ? hexOf(tgt) : null };
+      case "cone": {
+        // hình nón 3 ô về phía mục tiêu
+        if (!tgt) return { list: [], at: null };
+        const ax = tgt.x - f.x, ay = (tgt.y - f.y) * 0.866, al = Math.hypot(ax, ay) || 1;
+        const list = pool.filter((o) => { const bx = o.x - f.x, by = (o.y - f.y) * 0.866, bl = Math.hypot(bx, by) || 1; return dist(o, f) <= 3 && (ax * bx + ay * by) / (al * bl) > 0.5; });
+        return { list: list.length ? list : [tgt], at: hexOf(tgt) };
+      }
       case "me": base = []; at = hexOf(f); break;
     }
     if (!at && base[0]) at = hexOf(base[0]);
@@ -799,7 +838,7 @@ export class ArenaBattle {
             targets.add(tg.uid);
             if (e.o.fx === "bolt" || !e.o.fx) vfx("bolt", hexOf(tg), 0, hexOf(f));
             else if (e.o.fx === "slash") vfx("slash", hexOf(tg), 0, hexOf(f));
-            this.spellHit(f, tg, e.p!, { type: e.o.type, pierce: !!e.o.pierce, ls: e.o.ls ? Number(e.o.ls) : undefined });
+            this.spellHit(f, tg, e.p!, { type: e.o.type, pierce: !!e.o.pierce, ls: e.o.ls ? Number(e.o.ls) : undefined, miss: e.o.miss ? Number(e.o.miss) : undefined });
           }
           first ??= at;
         });
@@ -1011,6 +1050,45 @@ export class ArenaBattle {
         }
         return null;
       }
+      case "front": {
+        f.frontT = t + e.dur!; f.frontV = e.v!;
+        this.events.push({ t: "status", uid: f.uid, s: "mirror" });
+        return hexOf(f);
+      }
+      case "leap": {
+        // nhảy lùi khỏi kẻ địch: ô trống trong N ô xa kẻ địch gần nhất nhất
+        const es = this.enemies(f);
+        let best: Hex | null = null, bestD = es.length ? Math.min(...es.map((o) => dist(o, f))) : 0;
+        for (let yy = 0; yy < ROWS; yy++) for (let xx = 0; xx < COLS; xx++) {
+          const h = { x: xx, y: yy };
+          if (dist(h, f) > (e.n ?? 2) || this.occupied(xx, yy)) continue;
+          const d = es.length ? Math.min(...es.map((o) => dist(o, h))) : 0;
+          if (d > bestD) { bestD = d; best = h; }
+        }
+        if (best) { vfx("leap", best, 0, hexOf(f)); this.place(f, best, false); }
+        return hexOf(f);
+      }
+      case "sunder": {
+        // phá giáp / kháng phép vĩnh viễn trong trận (cộng dồn)
+        const { list, at } = this.pick(f, e.w!, cache);
+        for (const tg of list) {
+          targets.add(tg.uid);
+          if (e.id !== "mr") tg.armor = Math.max(0, tg.armor - e.v!);
+          if (e.id !== "armor") tg.mr = Math.max(0, tg.mr - e.v!);
+          this.events.push({ t: "status", uid: tg.uid, s: "shred" });
+        }
+        return at;
+      }
+      case "protect": {
+        const { list, at } = this.pick(f, e.w!, cache);
+        for (const a of list) { if (a === f) continue; a.protT = t + e.dur!; a.protV = e.v!; a.protBy = f.uid; targets.add(a.uid); this.events.push({ t: "status", uid: a.uid, s: "buff" }); }
+        return at;
+      }
+      case "empower": {
+        f.empN = e.n!; f.empP = e.p!; f.empDot = e.o.dot; f.empCast = f.castMult;
+        this.events.push({ t: "status", uid: f.uid, s: "buff" });
+        return hexOf(f);
+      }
       case "transform": {
         const d = e.dur!;
         f.frenzy = t + d;
@@ -1036,6 +1114,9 @@ export class ArenaBattle {
       case "vamp": a.vampT = t + dur; a.vampV = v; break;
       case "ap": a.ap += v; break;
       case "ad": a.ad += a.baseAd * v; break;
+      case "dr": a.drT = t + dur; a.drV = Math.max((a.drT ?? 0) > t ? a.drV ?? 0 : 0, v); break;
+      case "range": a.rangeT = t + dur; a.rangeV = v; break;
+      case "unstop": a.ccImmune = Math.max(a.ccImmune, t + dur); a.stun = 0; a.chill = 0; a.silence = 0; break;
     }
     if (v > 0) this.events.push({ t: "status", uid: a.uid, s: "buff" });
   }
@@ -1050,7 +1131,7 @@ export class ArenaBattle {
 
 
   /** Enemies along the line from `f` through `tg` and beyond. */
-  private lineFrom(f: Fighter, tg: Fighter): Fighter[] {
+  private lineFrom(f: Fighter, tg: Fighter, reach = 7): Fighter[] {
     const px = (h: Hex) => ({ x: h.x + (h.y & 1 ? 0.5 : 0), y: h.y * 0.866 });
     const a = px(f), b = px(tg);
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -1060,7 +1141,7 @@ export class ArenaBattle {
       const p = px(e);
       const along = (p.x - a.x) * ux + (p.y - a.y) * uy;
       const off = Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);
-      return along > 0 && along <= 7 && off <= 0.6;
+      return along > 0 && along <= reach && off <= 0.6;
     }).sort((p, q) => dist(p, f) - dist(q, f));
   }
 }

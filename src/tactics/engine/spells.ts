@@ -58,6 +58,12 @@ export function parseFx(src: string): Fx[] {
       case "transform": return { k, dur: num(0), o };
       case "perm": return { k, id: pos[0], v: num(1), o };
       case "loot": return { k, id: pos[0], v: num(1), n: num(2), o };
+      // (Tactics Fantasy) front DUR V | leap N | sunder WHO armor|mr|both V | protect WHO DUR V | empower N P [dot=poison|burn|bleed|stun|shred]
+      case "front": return { k, dur: num(0), v: num(1), o };
+      case "leap": return { k, n: num(0), o };
+      case "sunder": return { k, w: pos[0], id: pos[1], v: num(2), o };
+      case "protect": return { k, w: pos[0], dur: num(1), v: num(2), o };
+      case "empower": return { k, n: num(0), p: num(1), o };
       default: throw new Error(`unknown spell effect "${k}" in "${src}"`);
     }
   });
@@ -426,6 +432,7 @@ function worth(w: string): number {
 }
 const CC_VAL: Record<string, number> = { stun: 0.45, silence: 0.2, chill: 0.07, blind: 0.1, weaken: 0.08, shred: 0.07, mark: 0.07 };
 const BUFF_VAL: Record<string, (v: number) => number> = {
+  dr: (v) => v * 0.4, range: (v) => v * 0.05, unstop: () => 0.35,
   as: (v) => v * 0.25, amp: (v) => v * 0.35, armor: (v) => (v / 100) * 0.2, dodge: (v) => v * 0.25, crit: (v) => v * 0.2, vamp: (v) => v * 0.3,
 };
 
@@ -436,7 +443,12 @@ export function spellValue(fx: Fx[]): { scal: number; flat: number } {
     const n = e.w ? worth(e.w) : 1;
     const x = Number(e.o.x ?? 1);
     switch (e.k) {
-      case "dmg": scal += e.p! * n * x * (1 + (e.o.ls ? Number(e.o.ls) * 0.3 : 0) + (e.o.pierce ? 0.15 : 0)); break;
+      case "dmg": scal += e.p! * n * x * (1 + (e.o.ls ? Number(e.o.ls) * 0.3 : 0) + (e.o.pierce ? 0.15 : 0) + (e.o.miss ? Number(e.o.miss) * 0.3 : 0)); break;
+      case "empower": scal += e.p! * e.n! * (e.o.dot ? 1.2 : 1); break;
+      case "front": flat += e.v! * e.dur! * 0.3; break;
+      case "leap": flat += 0.15; break;
+      case "sunder": flat += (e.v! / 100) * Math.min(2, n) * (e.id === "both" ? 2 : 1) * 1.2; break;
+      case "protect": flat += e.v! * e.dur! * 0.25 * Math.min(4, n); break;
       case "dot": scal += e.p! * n * 0.85; break;
       case "heal": scal += e.p! * n * x * 0.7; break;
       case "shield": scal += e.p! * n * 0.6; break;
@@ -467,7 +479,7 @@ export function spellValue(fx: Fx[]): { scal: number; flat: number } {
   return { scal, flat };
 }
 
-const POWER_KEYS = new Set(["dmg", "dot", "heal", "shield", "zone", "chain", "multi"]);
+const POWER_KEYS = new Set(["dmg", "dot", "heal", "shield", "zone", "chain", "multi", "empower"]);
 function scalePower(fx: Fx[], k: number): Fx[] {
   return fx.map((e) => (POWER_KEYS.has(e.k) ? { ...e, p: Math.round(e.p! * k * 100) / 100 } : e));
 }
@@ -727,6 +739,7 @@ const BUFF_NAMES: Record<string, (v: number) => string> = {
   as: (v) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}% tốc đánh`, amp: (v) => `+${Math.round(v * 100)}% sát thương`, armor: (v) => `+${v} giáp và kháng phép`,
   dodge: (v) => `+${Math.round(v * 100)}% né tránh`, crit: (v) => `+${Math.round(v * 100)}% chí mạng`, vamp: (v) => `hút máu ${Math.round(v * 100)}%`,
   ap: (v) => `+${v} sức mạnh phép`, ad: (v) => `+${Math.round(v * 100)}% sát thương đòn đánh`,
+  dr: (v) => `giảm ${Math.round(v * 100)}% sát thương nhận vào`, range: (v) => `+${v} tầm đánh`, unstop: () => `miễn khống chế`,
 };
 const STACK_NAMES: Record<string, (v: number) => string> = {
   ad: (v) => `+${Math.round(v * 100)}% sát thương đòn đánh`, ap: (v) => `+${v} sức mạnh phép`, armor: (v) => `+${v} giáp`, as: (v) => `+${Math.round(v * 100)}% tốc đánh`, hp: (v) => `+${Math.round(v * 100)}% máu tối đa`,
@@ -764,6 +777,7 @@ export function whoText(w: string): string {
     t: "mục tiêu", near: `${n}kẻ địch gần nhất`, far: `${n}kẻ địch xa nhất`, low: `${n}kẻ địch yếu máu nhất`, high: `${n}kẻ địch nhiều máu nhất`,
     carry: `${n}kẻ địch nguy hiểm nhất`, back: `${n}kẻ địch hàng sau`, rand: p.n > 1 ? `${p.n} kẻ địch ngẫu nhiên` : "một kẻ địch ngẫu nhiên",
     dense: "nơi đông địch nhất", all: "mọi kẻ địch", line: "mọi kẻ địch trên đường thẳng tới mục tiêu", me: "bản thân",
+    lane: "mọi kẻ địch trên đường thẳng xuyên cả bàn đấu", cone: "kẻ địch trong hình nón 3 ô phía trước", mana: `${n}kẻ địch nhiều năng lượng nhất`,
   };
   if (p.r >= 0) return p.base === "me" ? `kẻ địch trong ${p.r} ô quanh mình` : `kẻ địch trong ${p.r} ô quanh ${one[p.base]}`;
   return one[p.base] ?? p.base;
@@ -789,6 +803,7 @@ export function describe(sp: SpellDef, base: number, mults: number[] = [1]): str
           let s = `${e.o.delay ? `Sau ${secs(Number(e.o.delay))}, g` : "G"}ây ${x > 1 ? `${x} lần ${amt}` : amt} ${type} cho ${w}`;
           if (e.o.pierce) s += ", xuyên 40% giáp/kháng";
           if (e.o.ls) s += `, hồi máu bằng ${Math.round(Number(e.o.ls) * 100)}% sát thương gây ra`;
+          if (e.o.miss) s += ` (mục tiêu càng mất nhiều máu càng đau, tới +${Math.round(Number(e.o.miss) * 100)}%)`;
           parts.push(s);
           break;
         }
@@ -815,6 +830,15 @@ export function describe(sp: SpellDef, base: number, mults: number[] = [1]): str
         case "stealth": parts.push(`Tàng hình ${secs(e.dur!)}`); break;
         case "reflect": parts.push(`Phản lại ${Math.round(e.v! * 100)}% sát thương nhận vào trong ${secs(e.dur!)}`); break;
         case "steal": parts.push(`Cướp ${e.v} ${e.id === "armor" ? "giáp" : e.id === "ad" ? "sát thương" : "năng lượng"} của ${w}`); break;
+        case "front": parts.push(`Giơ khiên chắn phía trước ${secs(e.dur!)}: giảm ${Math.round(e.v! * 100)}% sát thương đến từ phía trước`); break;
+        case "leap": parts.push(`Nhảy lùi tối đa ${e.n} ô, ra xa kẻ địch`); break;
+        case "sunder": parts.push(`Phá vĩnh viễn ${e.v} ${e.id === "armor" ? "giáp" : e.id === "mr" ? "kháng phép" : "giáp và kháng phép"} của ${w} (cộng dồn tới hết giao tranh)`); break;
+        case "protect": parts.push(`Bảo hộ ${w} ${secs(e.dur!)}: gánh thay ${Math.round(e.v! * 100)}% sát thương họ phải nhận`); break;
+        case "empower": {
+          const extra: Record<string, string> = { poison: ", kèm gây độc", burn: ", kèm thiêu đốt", bleed: ", kèm chảy máu", stun: ", kèm làm choáng 0,4s", shred: ", kèm phá giáp 3s" };
+          parts.push(`${e.n} đòn đánh kế tiếp gây thêm ${amt} ${kind}${extra[e.o.dot ?? ""] ?? ""}`);
+          break;
+        }
         case "exec": parts.push(`Kết liễu ${w} nếu còn dưới ${Math.round(e.v! * 100)}% máu`); break;
         case "hurt": parts.push(`Hy sinh ${Math.round(e.v! * 100)}% máu tối đa của bản thân`); break;
         case "perm": parts.push(`${e.o.kill ? "Nếu hạ gục được: v" : "V"}ĩnh viễn ${PERM_NAMES[e.id!]?.(e.v!) ?? e.id} (giữ suốt cả ván đấu)`); break;
