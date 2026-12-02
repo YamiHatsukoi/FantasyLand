@@ -380,11 +380,12 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         return h("span", { class: `r ${i + 1 === m.round ? "now" : i + 1 < m.round ? "done" : ""} ${k}`, title: KIND_NAME[k] }, KIND_ICON[k]);
       });
       const timer = battle ? Math.floor(battle.time) : Math.ceil(planT);
+      const showT = battle || (save.timer && m.phase === "plan");
       top.replaceChildren(
-        h("div", { class: "lbl" }, `Giai đoạn ${M.roundLabel(m)}`),
+        h("div", { class: "lbl" }, M.roundLabel(m)),
         h("div", { class: "rounds" }, rounds),
-        h("div", { class: "timer" }, battle ? `${timer}s` : save.timer && m.phase === "plan" ? String(timer) : ""),
-        h("div", { class: "tbar" }, h("i", { style: `width:${battle ? Math.min(100, (battle.time / 45) * 100) : save.timer && m.phase === "plan" ? (planT / planMax()) * 100 : 0}%` })));
+        h("div", { class: `timer ${!battle && planT <= 5 && showT ? "warn" : ""}` }, showT ? String(timer) : "—"),
+        h("div", { class: "tbar" }, h("i", { style: `width:${battle ? Math.min(100, (battle.time / 45) * 100) : showT ? (planT / planMax()) * 100 : 0}%` })));
     }
     const planMax = () => (m.stage === 1 ? 20 : M.currentKind(m) === "pve" ? 25 : 32);
 
@@ -399,7 +400,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         return h("button", { class: `tf-trait ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""}`, type: "button", onclick: () => openTrait(r.id) },
           h("span", { class: "hex" }, t.icon),
           h("span", { class: "n" }, String(r.n)),
-          h("span", { class: "nm" }, t.name, h("small", null, t.breaks.map((b) => (r.n >= b ? `[${b}]` : String(b))).join(" › "))),
+          h("span", { class: "nm" }, t.name, h("small", null, t.breaks.map((b, i) => h("i", { class: r.n >= b ? (r.tier === i ? "cur" : "ok") : "" }, String(b))))),
           next && r.tier < 0 ? h("span", { class: "need" }, `${r.n}/${next}`) : null);
       }));
     }
@@ -407,8 +408,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const opp = (() => { const f = m.fights.find((x) => x.a === 0 || x.b === 0); return f ? (f.a === 0 ? f.b : f.a) : -1; })();
       const list = [...m.players].sort((a, b) => (a.place && b.place ? a.place - b.place : a.place ? 1 : b.place ? -1 : b.hp - a.hp));
       players.replaceChildren(...list.map((p) => h("div", { class: `tf-pl ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""}` },
-        h("span", { class: "av" }, p.icon),
-        h("div", { class: "grow" }, h("div", { class: "nm" }, p.name), h("div", { class: "hpb" }, h("i", { style: `width:${Math.max(0, p.hp)}%` }))),
+        h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)),
+        h("div", { class: "grow" }, h("div", { class: "nm" }, p.name), h("div", { class: "hpb" }, h("i", { style: `width:${Math.max(0, Math.min(100, p.hp))}%` }))),
         h("b", { class: "hp" }, p.place ? `#${p.place}` : String(Math.max(0, p.hp))))));
     }
     function renderItems() {
@@ -424,7 +425,6 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     function renderShop(planning: boolean) {
       const p = me();
       const need = M.XP_NEXT[p.level] || 0;
-      const sGold = M.streakGold(p.streak);
       const cards = p.shop.map((id, s) => {
         if (!id) return h("div", { class: "tf-card empty" });
         const u = arenaUnit(id)!;
@@ -432,8 +432,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         const have = p.units.some((o) => o.unitId === id);
         const card = h("button", { class: `tf-card c${u.cost} ${up ? "up" : have ? "have" : ""} ${p.gold < u.cost ? "poor" : ""}`, type: "button", disabled: !planning },
           h("img", { class: "art", src: view.portrait(id, true), alt: "", draggable: false }),
-          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", null, TRAITS[t].icon), TRAITS[t].name))),
-          h("div", { class: "foot" }, h("b", null, u.name), h("span", { class: "cs" }, `${u.cost}`)),
+          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", { style: `--c:${TRAITS[t].color}` }, TRAITS[t].icon), TRAITS[t].name))),
+          h("div", { class: "foot" }, h("b", null, u.name), h("span", { class: "cs" }, h("i", { class: "coin" }), `${u.cost}`)),
           up ? h("div", { class: "upst", style: `color:${STAR_COL[up]}` }, "★".repeat(up)) : null);
         card.addEventListener("click", () => act(M.buy(m, p, s), "coin"));
         card.addEventListener("contextmenu", (e) => { e.preventDefault(); popup(ui, unitCard(id), "wide"); });
@@ -441,21 +441,29 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         return card;
       });
       const odds = M.ODDS[p.level];
+      const interest = M.interestOf(p);
       shop.className = `tf-shop ${shopOpen && !battle && m.phase !== "carousel" ? "" : "mini"}`;
+      const xpPct = need ? (p.xp / need) * 100 : 100;
       shop.replaceChildren(
         h("div", { class: "tf-shop-head" },
-          h("div", { class: "lvl" }, h("b", null, `Cấp ${p.level}`), need ? h("span", null, `${p.xp}/${need}`) : h("span", null, "tối đa"), h("div", { class: "xpb" }, h("i", { style: `width:${need ? (p.xp / need) * 100 : 100}%` }))),
-          h("div", { class: "odds", title: "Tỉ lệ ra tướng theo giá ở cấp hiện tại" }, odds.map((o, i) => h("span", { style: `color:${COST_COL[i + 1]}` }, `${o}%`))),
-          h("button", { class: "gold", type: "button", onclick: openIncome }, h("span", { class: "coin" }), String(p.gold),
-            p.streak >= 2 || p.streak <= -2 ? h("small", { class: p.streak > 0 ? "win" : "lose" }, `${p.streak > 0 ? "🔥" : "❄️"}${Math.abs(p.streak)}${sGold ? ` +${sGold}` : ""}`) : null),
-          h("button", { class: `lock ${p.locked ? "on" : ""}`, type: "button", disabled: !planning, title: "Khoá cửa hàng", onclick: () => { M.toggleLock(m, p); refresh(); } }, p.locked ? "🔒" : "🔓"),
-          h("button", { class: "toggle", type: "button", onclick: () => { shopOpen = !shopOpen; refresh(); setTimeout(setInsets, 0); } }, shopOpen && !battle ? "Thu gọn ▾" : "Cửa hàng ▴"),
-          planning ? h("button", { class: "tf-btn gold ready", type: "button", onclick: tryReady }, "Sẵn sàng") : null),
+          h("div", { class: "odds", title: "Tỉ lệ ra tướng theo giá ở cấp hiện tại" }, odds.map((o, i) => h("span", { style: `color:${COST_COL[i + 1]}` }, h("i", { style: `background:${COST_COL[i + 1]}` }), `${o}%`))),
+          h("button", { class: "gold", type: "button", onclick: openIncome, title: "Thu nhập mỗi vòng" },
+            h("span", { class: "coin big" }), h("b", null, String(p.gold)),
+            h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))),
+            p.streak >= 2 || p.streak <= -2 ? h("small", { class: p.streak > 0 ? "win" : "lose" }, `${p.streak > 0 ? "🔥" : "❄️"}${Math.abs(p.streak)}`) : null),
+          h("div", { class: "right" },
+            h("button", { class: "toggle", type: "button", onclick: () => { shopOpen = !shopOpen; refresh(); setTimeout(setInsets, 0); } }, shopOpen && !battle ? "▾" : "Cửa hàng ▴"),
+            planning ? h("button", { class: "ready", type: "button", onclick: tryReady }, "Sẵn sàng") : null)),
         h("div", { class: "tf-shop-row" },
+          h("div", { class: "tf-lv", style: `--xp:${xpPct}`, title: need ? `${p.xp}/${need} kinh nghiệm` : "Cấp tối đa" }, h("b", null, String(p.level)), h("small", null, need ? `${p.xp}/${need}` : "MAX")),
           h("div", { class: "tf-shop-side" },
-            h("button", { class: "tf-act xp", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") }, h("b", null, "Mua KN"), h("span", null, h("i", { class: "coin" }), String(M.xpCost(p)))),
-            h("button", { class: "tf-act roll", type: "button", disabled: !planning, onclick: () => act(M.reroll(m, p), "click") }, h("b", null, "Làm mới"), h("span", null, p.freeRollsLeft > 0 ? `miễn phí ×${p.freeRollsLeft}` : h("span", null, h("i", { class: "coin" }), String(M.REROLL_COST))))),
-          h("div", { class: "tf-cards" }, cards)));
+            h("button", { class: "tf-act xp", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") },
+              h("span", { class: "ic" }, "⇈"), h("b", null, "Mua KN"), h("span", { class: "pr" }, h("i", { class: "coin" }), String(M.xpCost(p)))),
+            h("button", { class: "tf-act roll", type: "button", disabled: !planning, onclick: () => act(M.reroll(m, p), "click") },
+              h("span", { class: "ic" }, "↻"), h("b", null, "Làm mới"), h("span", { class: "pr" }, p.freeRollsLeft > 0 ? `Miễn phí ×${p.freeRollsLeft}` : h("span", null, h("i", { class: "coin" }), String(M.REROLL_COST))))),
+          h("div", { class: "tf-cards" }, cards),
+          h("button", { class: `tf-lock ${p.locked ? "on" : ""}`, type: "button", disabled: !planning, title: p.locked ? "Mở khoá cửa hàng" : "Khoá cửa hàng" }, p.locked ? "🔒" : "🔓")));
+      shop.querySelector(".tf-lock")?.addEventListener("click", () => { M.toggleLock(m, p); refresh(); });
     }
 
     function act(err: string | null, sound: string) {

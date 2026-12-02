@@ -46,7 +46,7 @@ interface Shown {
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
   els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
   /** Vòng sáng dưới chân tướng ★3+. */
-  aura?: THREE.Mesh; hpW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+  aura?: THREE.Mesh; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
 }
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
@@ -607,6 +607,9 @@ export class TacticsView {
       const E = s.els!;
       if (hpW !== s.hpW) { s.hpW = hpW; E.hp.style.width = `${hpW}%`; E.sh.style.left = `${hpW}%`; }
       if (shW !== s.shW) { s.shW = shW; E.sh.style.width = `${shW}%`; }
+      // vạch chia mỗi 300 máu như TFT: tướng trâu nhìn là biết
+      const tkW = Math.round((300 / tot) * 1000) / 10;
+      if (tkW !== s.tkW) { s.tkW = tkW; s.hud.style.setProperty("--tk", `${tkW}%`); }
       if (mpW !== s.mpW) { s.mpW = mpW; E.mp.style.width = `${mpW}%`; }
       const disp = f.alive ? "" : "none";
       if (s.hud.style.display !== disp) s.hud.style.display = disp;
