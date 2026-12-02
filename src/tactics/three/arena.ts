@@ -176,9 +176,14 @@ const mix3 = (a: number[], b: number[], k: number) => [a[0] + (b[0] - a[0]) * k,
  * tối dần ra mép. Sân lát ván / gạch men / bàn cờ đá giữ kiểu lát nhưng cũng được làm cũ + loang màu.
  * Vẽ theo điểm ảnh (32 px / đv), lượng tử 4 sắc độ + chấm loang (dither) cho chất pixel art.
  */
+const boardCache = new Map<string, HTMLCanvasElement>();
 function boardTex(wU: number, dU: number, t: ArenaTheme): THREE.CanvasTexture {
   const P = 32, W = Math.round(wU * P), H = Math.round(dU * P);
+  // vẽ mặt sân tốn ~0,3 s (tính từng điểm ảnh): giữ lại ảnh đã vẽ cho lần dựng sau
+  const hit = boardCache.get(t.id);
+  if (hit) { const tx = toTex(hit); tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping; return tx; }
   const [c, g] = canvas(W, H);
+  boardCache.set(t.id, c);
   const b = t.board;
   seed = 41;
   const organic = b.cut === "slab" || b.cut === "cobble" || b.cut === "brick";
