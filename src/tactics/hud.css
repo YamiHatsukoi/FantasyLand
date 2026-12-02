@@ -388,3 +388,76 @@
 .g-carousel .who.me .av { box-shadow: 0 0 0 calc(3px * var(--k)) var(--gm); }
 .g-carousel .who.me.now .av { box-shadow: 0 0 0 calc(3px * var(--k)) #7ef08a, 0 0 calc(14px * var(--k)) #7ef08a; }
 .g-carousel .tip { font: 600 calc(20px * var(--k))/1.3 var(--num); color: #fff; }
+.tf-screen img { -webkit-user-drag: none; user-select: none; }
+
+/* ================================================================ HOẠT CẢNH GIAO DIỆN */
+@property --xp { syntax: "<number>"; inherits: true; initial-value: 0; }
+.g-xp { transition: --xp .45s cubic-bezier(.2, .8, .3, 1); }
+/* lên cấp: vòng loé, số cấp nảy */
+.g-xp.lvup .lv { animation: gLv .9s cubic-bezier(.2, 1.6, .4, 1); }
+.g-xp.lvup .ring { animation: gRing .9s ease-out; }
+@keyframes gLv { 0% { transform: scale(1); } 30% { transform: scale(1.45); box-shadow: 0 0 0 calc(6px * var(--k)) #7ae8ff, 0 0 calc(30px * var(--k)) #48d0e8; } 100% { transform: scale(1); } }
+@keyframes gRing { 0% { filter: brightness(1); } 25% { filter: brightness(2.2) drop-shadow(0 0 calc(14px * var(--k)) #48d0e8); } 100% { filter: brightness(1); } }
+/* vàng: tăng thì loé vàng, tiêu thì nhún */
+.g-gold.gain .goldb { animation: gGain .45s ease-out; }
+.g-gold.spend .goldb { animation: gSpend .3s ease-out; }
+@keyframes gGain { 0% { filter: brightness(1); } 35% { filter: brightness(1.6) drop-shadow(0 0 calc(16px * var(--k)) #ffc040); transform: scale(1.06); } 100% { filter: none; transform: none; } }
+@keyframes gSpend { 0% { transform: scale(1); } 40% { transform: scale(.94); } 100% { transform: scale(1); } }
+/* tộc hệ lên mốc: huy hiệu nảy + ánh quét */
+.g-trait.pop .hx { animation: gTrait .7s cubic-bezier(.2, 1.6, .4, 1); }
+.g-trait.pop .t { animation: gTraitT .7s ease-out; }
+@keyframes gTrait { 0% { transform: scale(.6) rotate(-20deg); filter: brightness(2.5); } 60% { transform: scale(1.18); } 100% { transform: none; filter: none; } }
+@keyframes gTraitT { 0% { opacity: 0; transform: translateX(calc(-16px * var(--k))); } 100% { opacity: 1; transform: none; } }
+/* người chơi mất máu */
+.g-pl { position: relative; }
+.g-pl.hurt { animation: gShake .5s; }
+.g-pl.hurt .av { animation: gHurt .8s ease-out; }
+.g-pl.hurt .t b { animation: gHurtT .8s ease-out; }
+@keyframes gShake { 0%, 100% { transform: none; } 15% { transform: translateX(calc(-6px * var(--k))); } 35% { transform: translateX(calc(5px * var(--k))); } 55% { transform: translateX(calc(-3px * var(--k))); } 75% { transform: translateX(calc(2px * var(--k))); } }
+@keyframes gHurt { 0% { box-shadow: 0 0 0 calc(2px * var(--k)) #000, 0 0 calc(22px * var(--k)) #ff2a1a; filter: brightness(1.8) saturate(2); } 100% { } }
+@keyframes gHurtT { 0% { color: #ff4a3a; transform: scale(1.3); } 100% { color: #fff; transform: none; } }
+.g-pl .dmgf { position: absolute; right: calc(64px * var(--k)); top: 0; font: 800 calc(26px * var(--k))/1 var(--num); color: #ff5a4a; -webkit-text-stroke: 1px #3a0806; pointer-events: none; animation: gDmgF 1.4s ease-out forwards; }
+@keyframes gDmgF { 0% { opacity: 0; transform: translateY(calc(10px * var(--k))) scale(.6); } 15% { opacity: 1; transform: scale(1.2); } 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(calc(-26px * var(--k))); } }
+/* thẻ cửa hàng: lật vào khi làm mới; bấm thiếu vàng thì lắc */
+.g-card.enter { animation: gCardIn .38s cubic-bezier(.2, 1.3, .4, 1) backwards; }
+@keyframes gCardIn { 0% { opacity: 0; transform: perspective(600px) rotateY(80deg) translateY(calc(-20px * var(--k))); } 100% { opacity: 1; transform: none; } }
+.g-card.deny { animation: gShake .35s; }
+.g-fly { position: fixed; z-index: 200; pointer-events: none; image-rendering: pixelated; filter: drop-shadow(0 0 10px rgba(255, 230, 150, .9)); }
+/* các bảng trượt vào */
+.g-shop:not([hidden]) { animation: gDrop .28s cubic-bezier(.2, .9, .3, 1); }
+@keyframes gDrop { from { opacity: 0; transform: translateY(calc(-40px * var(--k))); } }
+.tf-screen .tf-side, .tf-screen .tf-dmg:not(.hidden) { animation: gSlideR .3s cubic-bezier(.2, .9, .3, 1); }
+@keyframes gSlideR { from { opacity: 0; transform: translateX(calc(60px * var(--k))); } }
+.tf-screen .g-items:not([hidden]), .tf-screen .g-left:not([hidden]) { animation: gSlideL .28s cubic-bezier(.2, .9, .3, 1); }
+@keyframes gSlideL { from { opacity: 0; transform: translateX(calc(-40px * var(--k))); } }
+.tf-screen .tf-pop { animation: gPop .26s cubic-bezier(.2, 1.3, .4, 1); }
+.tf-screen .tf-pop-back { animation: gFade .2s; }
+@keyframes gPop { from { opacity: 0; transform: scale(.88); } }
+@keyframes gFade { from { opacity: 0; } }
+.g-orb.rollb:not([hidden]) { animation: gPopIn .3s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes gPopIn { from { opacity: 0; transform: scale(.5); } }
+.tf-screen .g-ready { animation: gReady 1.6s ease-in-out infinite; }
+@keyframes gReady { 50% { filter: brightness(1.18); box-shadow: 0 0 0 calc(2px * var(--k)) #4a3208, 0 0 calc(16px * var(--k)) rgba(255, 210, 120, .7); } }
+/* sảnh: các phần trượt vào */
+.g-topbar { animation: gDrop .45s cubic-bezier(.2, .9, .3, 1) backwards; }
+.g-menu > * { animation: gSlideL .5s cubic-bezier(.2, .9, .3, 1) backwards; }
+.g-menu > :nth-child(1) { animation-delay: .08s; } .g-menu > :nth-child(2) { animation-delay: .16s; } .g-menu > :nth-child(3) { animation-delay: .24s; } .g-menu > :nth-child(4) { animation-delay: .32s; }
+.g-playbox { animation: gSlideR .55s .2s cubic-bezier(.2, .9, .3, 1) backwards; }
+.tf-screen .g-play { transition: filter .15s, transform .1s; }
+.tf-screen .g-play:active { transform: scale(.97); }
+.tf-screen .g-play span { display: inline-block; animation: gBreath 2.4s ease-in-out infinite; }
+@keyframes gBreath { 50% { transform: scale(1.05); text-shadow: 0 0 14px rgba(160, 230, 255, .9); } }
+.g-mi .ring, .g-mini .ring { transition: transform .15s, filter .15s; }
+.tf-screen .g-mi:hover .ring, .tf-screen .g-mini:hover .ring { transform: scale(1.06); }
+/* màn kết thúc: các hàng hiện lần lượt từ dưới lên (hạng 8 trước) */
+.g-end .r { animation: gSlideL .4s cubic-bezier(.2, .9, .3, 1) backwards; }
+.g-end .r:nth-child(8) { animation-delay: .05s; } .g-end .r:nth-child(7) { animation-delay: .12s; } .g-end .r:nth-child(6) { animation-delay: .19s; } .g-end .r:nth-child(5) { animation-delay: .26s; }
+.g-end .r:nth-child(4) { animation-delay: .33s; } .g-end .r:nth-child(3) { animation-delay: .4s; } .g-end .r:nth-child(2) { animation-delay: .47s; } .g-end .r:nth-child(1) { animation-delay: .54s; }
+.g-end .r.me { animation-name: gSlideL, gMe; animation-duration: .4s, 1.2s; animation-iteration-count: 1, 2; }
+@keyframes gMe { 50% { background: linear-gradient(90deg, rgba(255, 230, 150, .3), transparent); } }
+.g-end .side { animation: gSlideR .5s .3s cubic-bezier(.2, .9, .3, 1) backwards; }
+.g-end .big { animation: gLv 1s .7s cubic-bezier(.2, 1.6, .4, 1) backwards; }
+.tf-screen .g-end .g-play { animation: gPopIn .4s .9s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+.g-augs .hd { animation: gDrop .4s cubic-bezier(.2, .9, .3, 1) backwards; }
+.g-carousel { animation: gDrop .4s cubic-bezier(.2, .9, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .tf-screen *, .g-fly { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

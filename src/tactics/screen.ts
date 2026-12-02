@@ -401,6 +401,20 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const itemsCol = h("div", { class: "g-items" });
     const players = h("div", { class: "g-players" });
     const xpBox = h("div", { class: "g-xp" });
+    const xpLbl = h("span", { class: "lbl g-sh" }), xpLv = h("span", { class: "lv" });
+    xpBox.append(h("i", { class: "ring" }), xpLbl, xpLv);
+    let prevLevel = 0, prevGold = -1;
+    const prevTier = new Map<string, number>(), prevHp = new Map<number, number>();
+    let prevShopSig = "", boughtJustNow = false;
+    /** Gắn lớp hoạt cảnh tạm thời (chạy lại được khi gọi liên tiếp). */
+    const pulse = (el: Element, cls: string, ms: number) => { el.classList.remove(cls); void (el as HTMLElement).offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), ms); };
+    /** Số chạy từ giá trị cũ tới mới. */
+    const countTo = (el: HTMLElement, from: number, to: number) => {
+      if (from < 0 || from === to) { el.textContent = String(to); return; }
+      const t0 = performance.now(), D = 380;
+      const step = () => { const k = Math.min(1, (performance.now() - t0) / D); el.textContent = String(Math.round(from + (to - from) * (1 - (1 - k) ** 3))); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
+      step();
+    };
     const goldBox = h("div", { class: "g-gold" });
     const rollBtn = h("button", { class: "g-orb rollb", type: "button" });
     const shop = h("div", { class: "g-shop" });
@@ -511,12 +525,23 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const need = M.XP_NEXT[p.level] || 0;
       const xpBtn = h("button", { class: "g-orb xpb", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") },
         h("b", null, "Mua KN"), h("span", { class: "pr" }, icon("coin"), String(M.xpCost(p))));
+      // vòng KN giữ nguyên phần tử để chạy mượt (CSS @property --xp); lên cấp thì loé sáng
       xpBox.style.setProperty("--xp", String(need ? (p.xp / need) * 100 : 100));
-      xpBox.replaceChildren(h("i", { class: "ring" }), h("span", { class: "lbl g-sh" }, need ? `${p.xp}/${need}` : "MAX"), xpBtn, h("span", { class: "lv" }, String(p.level)));
+      xpLbl.textContent = need ? `${p.xp}/${need}` : "MAX";
+      xpLv.textContent = String(p.level);
+      xpBtn.classList.add("xpb2");
+      xpBox.querySelector(".g-orb.xpb")?.remove();
+      xpBox.insertBefore(xpBtn, xpLv);
+      if (prevLevel && p.level > prevLevel) pulse(xpBox, "lvup", 900);
+      prevLevel = p.level;
       // dưới phải: vàng (chạm để mở / đóng cửa hàng), chuỗi thắng / thua, đồng lãi
       const interest = M.interestOf(p);
+      const goldNum = h("b", null, String(p.gold));
+      if (prevGold >= 0 && prevGold !== p.gold) { countTo(goldNum, prevGold, p.gold); requestAnimationFrame(() => pulse(goldBox, p.gold > prevGoldShown ? "gain" : "spend", 450)); }
+      const prevGoldShown = prevGold;
+      prevGold = p.gold;
       const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!isPlanning()) { openIncome(); return; } shopOpen = !shopOpen; refresh(); } },
-        h("span", { class: "bag" }, icon("bag")), h("b", null, String(p.gold)),
+        h("span", { class: "bag" }, icon("bag")), goldNum,
         h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))));
       goldBox.replaceChildren();
       append(goldBox, [
@@ -536,13 +561,16 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     }
     function renderTraits() {
       const counts = M.boardTraits(me());
+      for (const id of [...prevTier.keys()]) if (!(id in counts)) prevTier.delete(id);
       const rows = Object.entries(counts).map(([id, n]) => ({ id, n, tier: traitTier(id, n) }))
         .sort((a, b) => b.tier - a.tier || b.n - a.n || a.id.localeCompare(b.id));
       left.replaceChildren(...rows.map((r) => {
         const t = TRAITS[r.id];
         const next = t.breaks.find((b) => b > r.n) ?? t.breaks[t.breaks.length - 1];
         const tierN = r.tier + 1 >= t.breaks.length && r.tier >= 0 ? 3 : r.tier + 1;
-        return h("button", { class: `g-trait g-sh ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""}`, type: "button", onclick: () => openTrait(r.id) },
+        const was = prevTier.get(r.id) ?? -1;
+        prevTier.set(r.id, r.tier);
+        return h("button", { class: `g-trait g-sh ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""} ${r.tier > was ? "pop" : ""}`, type: "button", onclick: () => openTrait(r.id) },
           h("span", { class: "hx" }, h("span", null, t.icon)),
           h("span", { class: "t" }, h("b", null, t.name), h("span", null, String(r.n), h("i", null, ` / ${next}`))));
       }));
@@ -551,9 +579,15 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       players.hidden = shopShown() || dmgOpen;
       const opp = (() => { const f = m.fights.find((x) => x.a === 0 || x.b === 0); return f ? (f.a === 0 ? f.b : f.a) : -1; })();
       const list = [...m.players].sort((a, b) => (a.place && b.place ? a.place - b.place : a.place ? 1 : b.place ? -1 : b.hp - a.hp));
-      players.replaceChildren(...list.map((p) => h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""}` },
-        h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
-        h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)))));
+      players.replaceChildren(...list.map((p) => {
+        // mất máu: hàng rung + loé đỏ + số "−X" bay lên (như TFT sau mỗi trận thua)
+        const was = prevHp.get(p.id), lost = was !== undefined ? was - p.hp : 0;
+        prevHp.set(p.id, p.hp);
+        return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""}` },
+          h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
+          h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)),
+          lost > 0 ? h("span", { class: "dmgf" }, `−${lost}`) : null);
+      }));
     }
     function renderItems() {
       const p = me();
@@ -580,11 +614,32 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", null, h("span", null, TRAITS[t].icon)), TRAITS[t].name))),
           h("div", { class: "foot" }, h("b", null, u.name), h("span", null, icon("coin"), String(u.cost))),
           up ? h("div", { class: "up", style: `color:${STAR_COL[up]}` }, Array.from({ length: up }, () => icon("star"))) : null);
-        card.addEventListener("click", () => act(M.buy(m, p, s), "coin"));
+        card.addEventListener("click", () => {
+          const from = card.getBoundingClientRect(), before = new Set(p.units.map((o) => o.uid));
+          const err = M.buy(m, p, s);
+          boughtJustNow = !err;
+          act(err, "coin");
+          if (err) { pulse(card, "deny", 350); return; }
+          // tướng mới bay từ thẻ xuống ô hàng chờ (ghép sao thì bay vào tướng được nâng)
+          const nu = p.units.find((o) => !before.has(o.uid)) ?? p.units.find((o) => o.unitId === id);
+          if (!nu) return;
+          const to = view.slotScreen(nu), cv = view.cv.getBoundingClientRect();
+          const g = h("img", { class: "g-fly", src: view.portrait(id, true), alt: "" });
+          g.style.left = `${from.left + from.width / 2}px`; g.style.top = `${from.top + from.height / 2}px`; g.style.width = `${from.width * 0.7}px`;
+          document.body.append(g);
+          g.animate([{ transform: "translate(-50%,-50%) scale(1)", opacity: 1 },
+            { transform: `translate(calc(-50% + ${cv.left + to.x - from.left - from.width / 2}px), calc(-50% + ${cv.top + to.y - from.top - from.height / 2}px)) scale(.25)`, opacity: .2 }],
+            { duration: 520, easing: "cubic-bezier(.4,0,.6,1)" }).onfinish = () => g.remove();
+        });
         card.addEventListener("contextmenu", (e) => { e.preventDefault(); popup(ui, unitCard(id), "wide"); });
         card.append(h("span", { class: "info", onclick: (e: Event) => { e.stopPropagation(); popup(ui, unitCard(id), "wide"); } }, icon("info")));
         return card;
       });
+      // cửa hàng đổi (làm mới / vòng mới): thẻ lật vào lần lượt
+      const sig = p.shop.map((x) => x ?? "-").join(",") + `|${M.roundLabel(m)}`;
+      const fresh = sig !== prevShopSig && p.shop.some(Boolean) && !boughtJustNow;
+      prevShopSig = sig; boughtJustNow = false;
+      if (fresh) cards.forEach((c, i) => { c.classList.add("enter"); c.style.animationDelay = `${i * 55}ms`; });
       const odds = M.ODDS[p.level];
       shop.replaceChildren(
         h("div", { class: "tbar" }, h("i")),
@@ -700,7 +755,11 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     function bindItem(b: HTMLElement, i: number) {
       let start: { x: number; y: number } | null = null;
       let ghost: HTMLElement | null = null;
-      b.addEventListener("pointerdown", (e) => { start = { x: e.clientX, y: e.clientY }; b.setPointerCapture(e.pointerId); });
+      // chặn kéo ảnh gốc của trình duyệt (máy tính): nó huỷ thao tác kéo của game (pointercancel)
+      b.addEventListener("dragstart", (e) => e.preventDefault());
+      b.querySelectorAll("img").forEach((im) => { im.draggable = false; });
+      b.addEventListener("pointercancel", () => { ghost?.remove(); ghost = null; start = null; view.itemTarget = -1; });
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); start = { x: e.clientX, y: e.clientY }; b.setPointerCapture(e.pointerId); });
       b.addEventListener("pointermove", (e) => {
         if (!start) return;
         if (!ghost && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return;

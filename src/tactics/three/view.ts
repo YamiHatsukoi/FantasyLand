@@ -236,6 +236,8 @@ export class TacticsView {
     return -1;
   }
   /** Toạ độ màn hình của một điểm thế giới. */
+  /** Toạ độ màn hình (px trong khung vẽ) của ô hàng chờ `i` hoặc ô sân (x, y), ở ngang thân tướng. */
+  slotScreen(o: { bench: number; x: number; y: number }): { x: number; y: number } { const p = o.bench >= 0 ? benchPos(o.bench) : hexPos(o.x, o.y); p.y = 1; return this.project(p); }
   /** Toạ độ màn hình (px trong khung vẽ) của mép TRÊN hàng ô `y` (cột giữa). */
   rowTopY(y: number): number { const p = hexPos(3, y); p.z -= HEX * 0.5; return this.project(p).y; }
   project(v: THREE.Vector3): { x: number; y: number; vis: boolean } {
