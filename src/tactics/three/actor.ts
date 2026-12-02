@@ -146,6 +146,14 @@ export class Actor {
     this.height = (d.hipsY + d.torsoH + d.headR * 2.1) * this.scale;
   }
 
+  /** Cỡ theo số sao, như TFT: tướng nhiều sao to hẳn ra (1 / 1,15 / 1,3 / 1,42). */
+  private starK = 1;
+  private baseH = 0;
+  setStar(star: number) {
+    if (!this.baseH) this.baseH = this.height;
+    this.starK = [1, 1, 1.15, 1.3, 1.42][Math.max(1, Math.min(4, star))];
+    this.height = this.baseH * this.starK;
+  }
   /** Lớp vũ khí (để view chọn kiểu đạn: cung, phép…). */
   get weaponClass(): string { return this.ro?.cls ?? "beast"; }
 
@@ -170,7 +178,7 @@ export class Actor {
       const sink = this.dead ? Math.min(1, this.deadT) : 0;
       this.quad.mesh.position.set(s.x, s.y + fly - sink * 0.3, s.z);
       this.quad.mesh.rotation.set(this.dead ? -sink * 1.2 : -LEAN, s.camYaw, 0);
-      this.quad.mesh.scale.setScalar(this.scale * (this.dead ? 1 - sink * 0.3 : 1));
+      this.quad.mesh.scale.setScalar(this.scale * this.starK * (this.dead ? 1 - sink * 0.3 : 1));
       if (this.dead) { this.deadT += dt; this.setFade(Math.max(0, 1 - (this.deadT - 0.4) * 1.6)); }
       return;
     }
@@ -180,7 +188,7 @@ export class Actor {
       position: pos, yaw: s.yaw, camYaw: s.camYaw, moving: s.moving && !this.dead && !this.stunned, run: s.moving, speed: s.moving ? 3.4 : 0,
       lean: this.dead ? 0 : LEAN, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
     });
-    this.rig.root.scale.setScalar(this.scale);
+    this.rig.root.scale.setScalar(this.scale * this.starK);
     if (this.dead) { this.deadT += dt; if (this.deadT > 1.1) this.setFade(Math.max(0, 1 - (this.deadT - 1.1) * 1.4)); }
   }
   private deadT = 0;

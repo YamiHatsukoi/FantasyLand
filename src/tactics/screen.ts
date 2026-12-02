@@ -106,7 +106,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   requestAnimationFrame(loop);
 
   // ---------------------------------------------------------- bảng tướng
-  function unitCard(unitId: string, star: Star = 1, o: { now?: Fighter; base?: Fighter; items?: string[]; live?: ArenaBattle; sell?: () => void; enemy?: boolean } = {}): HTMLElement {
+  function unitCard(unitId: string, star: Star = 1, o: { now?: Fighter; base?: Fighter; items?: string[]; live?: ArenaBattle; sell?: () => void; enemy?: boolean; bonus?: Record<string, number> } = {}): HTMLElement {
     const u = arenaUnit(unitId)!;
     const base = o.base ?? M.bareFighter(unitId, star)!;
     const f = o.now ?? M.bareFighter(unitId, star, o.items ?? []) ?? base;
@@ -133,6 +133,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           h("span", { class: `tag ${u.spell.trueDmg ? "t" : u.spell.physical ? "p" : "m"}` }, u.spell.trueDmg ? "Chuẩn" : u.spell.physical ? "Vật lý" : "Phép"),
           u.spell.passive ? h("span", { class: "tag" }, "Nội tại") : h("span", { class: "tag mana" }, `💧 ${u.stats.startMana}/${u.stats.mana}`)),
         h("p", null, spellText(u.spell.desc, star))),
+      o.bonus && Object.keys(o.bonus).length ? h("div", { class: "tf-bonus" }, "Đã tích luỹ cả ván: ", Object.entries(o.bonus).map(([k, v]) => k === "ap" ? `+${Math.round(v)} sức mạnh phép` : k === "ad" ? `+${Math.round(v * 100)}% sát thương` : k === "hp" ? `+${Math.round(v * 100)}% máu tối đa` : k === "as" ? `+${Math.round(v * 100)}% tốc đánh` : `+${v} ${k}`).join(", ")) : null,
       h("p", { class: "lore" }, u.lore),
       (o.items ?? f.items).length ? h("div", { class: "tf-uitems" }, (o.items ?? f.items).map((i) => itemCard(i))) : null,
       o.sell ? h("button", { class: "tf-btn sell", type: "button", onclick: o.sell }, `Bán (+${o.items ? "" : ""}vàng)`) : null);
@@ -530,7 +531,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           if (selItem >= 0) { giveItem(selItem, o.uid); return; }
           view.selected = o.uid;
           const pv = M.unitPreview(p, o.uid);
-          openSide(unitCard(o.unitId, o.star, { now: pv?.now, base: pv?.base, items: o.items }));
+          openSide(unitCard(o.unitId, o.star, { now: pv?.now, base: pv?.base, items: o.items, bonus: o.bonus }));
         }
         return;
       }

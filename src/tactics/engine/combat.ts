@@ -70,6 +70,8 @@ export interface Fighter {
   regen: number; manaK: number; sunder: number; mrShred: number; kraken: number; strike: number; strikeT: number;
   /** Phước Lành Thiên Giới: phần máu hồi thừa còn được đổi thành khiên. */
   overheal: number;
+  /** Băng Giá: số tầng Tê cóng, lần đóng băng gần nhất (hồi 6 giây), đóng băng tới lúc nào. */
+  frost: number; frostCd: number; frozenT: number;
 }
 
 export type CombatEvent =
@@ -167,7 +169,7 @@ export class ArenaBattle {
       perm: {}, struck: 0,
       critV: 0, ampT: 0, ampV: 0, vampT: 0, vampV: 0, dodgeT: 0, dodgeV: 0, mirrorV: 0.6,
       dots: [], shields: [], flags: new Set(), stacks: 0, revived: false, dealt: 0, taken: 0, healed: 0, blocked: 0, shielded: 0, guarded: 0, castMult: 1, casts: 0,
-      regen: 0, manaK: 1, sunder: 0, mrShred: 0, kraken: 0, strike: 0, strikeT: 0, overheal: 0,
+      regen: 0, manaK: 1, sunder: 0, mrShred: 0, kraken: 0, strike: 0, strikeT: 0, overheal: 0, frost: 0, frostCd: 0, frozenT: 0,
     };
     f.ad = f.baseAd;
     // trang bị: chỉ số
@@ -193,7 +195,6 @@ export class ArenaBattle {
     const own = new Set([...u.traits, ...items.map((i) => ITEMS[i]?.trait).filter((t): t is string => !!t)]);
     for (const t of own) { const tier = traitTier(t, counts[t] ?? 0); if (tier >= 0) f.traits[traitFx(t)] = TRAITS[t].vals[tier]; }
     const tt = f.traits;
-    if (tt.o_earth) { f.armor += tt.o_earth; f.mr += tt.o_earth; }
     if (tt.o_wind) f.as *= 1 + tt.o_wind;
     if (tt.o_dark) f.omnivamp += tt.o_dark;
     if (tt.c_tank) { f.armor += tt.c_tank; f.mr += tt.c_tank; if (tt.c_tank >= 100) f.maxHp = Math.round(f.maxHp * 1.15); }
@@ -442,7 +443,7 @@ export class ArenaBattle {
     const t = this.time;
     if (!tg.alive) return;
     if (f.traits.o_fire) this.addDot(tg, "burn", tg.maxHp * f.traits.o_fire, 3, f);
-    if (f.traits.o_ice) { tg.chill = t + 2; tg.chillV = Math.max(tg.chill > t ? tg.chillV : 0, f.traits.o_ice); }
+    if (f.traits.o_ice) this.frostHit(f, tg);
     if (f.traits.o_poison) { this.addDot(tg, "poison", tg.maxHp * f.traits.o_poison, 3, f); tg.griev = t + 3; }
     if (f.fxs.has("morello")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 10, f); tg.griev = t + 10; }
     if (f.fxs.has("redbuff")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 5, f); tg.griev = Math.max(tg.griev, t + 5); }
@@ -481,6 +482,10 @@ export class ArenaBattle {
       dmg *= 100 / (100 + Math.max(0, res));
     }
     dmg *= 1 - tg.reduce;
+    // Thạch Giáp: độ bền (cả sát thương chuẩn), gấp rưỡi khi dưới 50% máu
+    if (tg.traits.o_earth) dmg *= 1 - Math.min(0.6, tg.traits.o_earth * (tg.hp < tg.maxHp * 0.5 ? 1.5 : 1));
+    // Băng Giá: thêm 20% sát thương lên mục tiêu đang bị đóng băng
+    if (src.traits.o_ice && tg.frozenT > t) dmg *= 1.2;
     if (tg.fxs.has("steadfast")) dmg *= tg.hp > tg.maxHp * 0.5 ? 0.85 : 0.95;
     if (o.attack && tg.fxs.has("bramble")) dmg *= 0.95;
     dmg = Math.max(1, Math.round(dmg));
@@ -573,6 +578,24 @@ export class ArenaBattle {
     else f.dots.push({ kind, dps, until: this.time + secs, src: src.uid });
   }
 
+  /** Băng Giá: chồng tầng Tê cóng, đủ 3 tầng thì Đóng băng (mỗi mục tiêu tối đa một lần mỗi 6 giây). */
+  private frostHit(src: Fighter, tg: Fighter) {
+    const t = this.time;
+    if (!tg.alive || tg.frostCd > t) return;
+    tg.frost++;
+    tg.chill = Math.max(tg.chill, t + 2); tg.chillV = Math.max(tg.chill > t ? tg.chillV : 0, 0.1);
+    if (tg.frost >= 3) {
+      tg.frost = 0;
+      tg.frostCd = t + 6;
+      if (tg.ccImmune > t) return;
+      const dur = src.traits.o_ice;
+      tg.stun = Math.max(tg.stun, t + dur);
+      tg.frozenT = t + dur;
+      this.events.push({ t: "status", uid: tg.uid, s: "stun" });
+      this.events.push({ t: "vfx", kind: "freeze", at: { x: tg.x, y: tg.y }, el: "ice", radius: 0 });
+    }
+  }
+
   private debuff(f: Fighter, id: Debuff, secs: number, src: Fighter) {
     const t = this.time;
     if (!f.alive) return;
@@ -618,6 +641,7 @@ export class ArenaBattle {
     if (f.fxs.has("redbuff")) { this.addDot(tg, "burn", tg.maxHp * 0.01, 5, f); tg.griev = Math.max(tg.griev, this.time + 5); }
     if (f.fxs.has("voidstaff")) tg.mrShred = this.time + 5;
     if (f.fxs.has("lastwhisper")) tg.sunder = this.time + 3;
+    if (f.traits.o_ice) this.frostHit(f, tg);
     return dealt;
   }
 

@@ -44,6 +44,11 @@
 .tf-uhud .its img { width: calc(var(--u) * .2); height: calc(var(--u) * .2); image-rendering: pixelated; border: 1px solid #000; background: #10161c; }
 .tf-uhud.car .hp, .tf-uhud.car .mp, .tf-uhud.car .st { display: none; }
 .tf-uhud.car .its img { width: calc(var(--u) * .34); height: calc(var(--u) * .34); border-radius: 50%; border: 2px solid var(--gold2); }
+.tf-uhud .hp { border: 2px solid #5a3a20; border-radius: 2px; }
+.tf-uhud.s1 .hp { border-color: #8a5a32; }
+.tf-uhud.s2 .hp { border-color: #c8d4e0; box-shadow: 0 0 3px rgba(200, 220, 240, .6); }
+.tf-uhud.s3 .hp { border-color: #ffd84a; box-shadow: 0 0 6px rgba(255, 216, 74, .8); }
+.tf-uhud.s4 .hp { border-color: #ff9af0; box-shadow: 0 0 8px rgba(255, 154, 240, .9); }
 .tf-uhud.sel .hp { outline: 2px solid var(--gold2); }
 .tf-uhud.tgt .hp { outline: 2px solid #7ef08a; }
 .tf-uhud.stun .st::after { content: " 💫"; }
@@ -146,6 +151,7 @@
 .tf-spell .tag.p { background: #5a3418; color: #ffc89a; } .tf-spell .tag.m { background: #1e3460; color: #a8ccff; } .tf-spell .tag.t { background: #3a3a3a; }
 .tf-spell p { margin: 6px 0 0; font-size: 13px; }
 .tf-sv { color: var(--mute); } .tf-sv b { color: var(--mute); font-weight: 600; } .tf-sv b.now { color: #fff; }
+.tf-bonus { background: #1c2a14; border: 1px solid #5a8a3a; color: #b8f08a; padding: 6px 8px; font-size: 13px; }
 .tf-ucard .lore { margin: 0; font-size: 12px; color: var(--mute); font-style: italic; }
 .tf-uitems { display: grid; gap: 6px; }
 .tf-side .tf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

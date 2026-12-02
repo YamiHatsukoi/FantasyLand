@@ -639,6 +639,7 @@ function applyAugment(m: MatchState, p: Player, a: Augment) {
       case "setStreak": p.streak = Math.max(p.streak, fx.n); p.stats.bestStreak = Math.max(p.stats.bestStreak, p.streak); break;
       case "goldLoss": p.gold = Math.max(0, p.gold - (fx.byStage[Math.min(fx.byStage.length - 1, m.stage)] ?? 0)); break;
       case "noStar3": ax.noStar3 = 1; break;
+      case "stageTool": ax.stageDup = (ax.stageDup ?? 0) + fx.n; break;
       case "recombobulate": recombobulate(m, p); break;
       case "randomAug": {
         const cands = AUGMENTS.filter((x) => x.tier === fx.tier && !p.augments.includes(x.id) && !x.fx.some((e) => e.k === "randomAug"));
@@ -725,6 +726,8 @@ function startRound(m: MatchState) {
     if (!p.locked || p.shop.every((s) => !s)) rollShop(m, p);
     p.locked = false;
   }
+  // Lõi Xưởng Sao Chép: mỗi giai đoạn mới một Máy Sao Chép
+  if (m.round === 1) for (const p of alivePlayers(m)) for (let i = 0; i < (p.ax?.stageDup ?? 0); i++) p.items.push("dup5");
   // a new stage brings one more magnetic remover
   if (m.round === 1 && m.stage >= 2) for (const p of alivePlayers(m)) if (!p.cpu) p.items.push("magnet");
   if (AUGMENT_ROUNDS.includes(label)) {

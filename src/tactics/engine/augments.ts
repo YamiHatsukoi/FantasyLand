@@ -26,6 +26,7 @@ export type AugFx =
   | { k: "randomAug"; tier: AugTier }
   | { k: "goldLoss"; byStage: number[] }
   | { k: "noStar3" }
+  | { k: "stageTool"; id: string; n: number }
   // ---- mỗi vòng / mỗi hành động
   | { k: "income"; n: number }
   | { k: "incomeLow"; low: number; high: number; under: number }
@@ -107,7 +108,7 @@ export const AUGMENTS: Augment[] = [
   A("star_power", "Ngôi Sao Sáng", "⭐", 2, [{ k: "starPower", v: 0.15 }], "Tướng từ 2 sao trở lên +15% máu và sát thương."),
   A("recombobulator", "Máy Tái Tổ Hợp", "🌀", 2, [{ k: "recombobulate" }, { k: "tools", id: "magnet", n: 2 }], "Tướng trên sân biến thành tướng ngẫu nhiên đắt hơn 1 vàng (giữ sao và trang bị). Nhận 2 Nam Châm."),
   // ================================================================ LĂNG KÍNH
-  A("money_monsoon", "Mưa Tiền", "🌧️", 3, [{ k: "gold", n: 7 }, { k: "income", n: 7 }], "Nhận 7 vàng ngay và 7 vàng mỗi vòng."),
+  A("money_monsoon", "Mưa Tiền", "🌧️", 3, [{ k: "gold", n: 5 }, { k: "income", n: 4 }], "Nhận 5 vàng ngay và 4 vàng mỗi vòng."),
   A("upward", "Thăng Tiến", "📈", 3, [{ k: "xpDiscount", n: 1 }, { k: "onLevel", hp: 2, rolls: 2 }, { k: "xp", n: 6 }], "Mua kinh nghiệm rẻ hơn 1 vàng. Mỗi lần lên cấp: hồi 2 máu và nhận 2 lượt làm mới. Nhận 6 kinh nghiệm."),
   A("legend_forge", "Lò Rèn Huyền Thoại", "🔥", 3, [{ k: "artifact", n: 2 }], "Nhận 2 Tạo Tác ngẫu nhiên."),
   A("armory", "Kho Vũ Khí Hoàng Gia", "🗡️", 3, [{ k: "items", n: 2, finished: true }, { k: "tools", id: "reforge", n: 1 }], "Nhận 2 trang bị hoàn chỉnh và 1 Lò Đúc Lại."),
@@ -116,10 +117,10 @@ export const AUGMENTS: Augment[] = [
   A("trait_surge", "Cộng Hưởng", "🌈", 3, [{ k: "traitBonus", n: 1 }], "Mọi tộc hệ đang kích hoạt được tính thêm 1 tướng."),
   A("lords", "Triệu Hồi Huyền Thoại", "💎", 3, [{ k: "units", cost: 5, n: 1 }, { k: "gold", n: 5 }], "Nhận 1 tướng 5 vàng ngẫu nhiên và 5 vàng."),
   A("prism_destiny", "Định Mệnh Lăng Kính", "🔮", 3, [{ k: "randomAug", tier: 3 }, { k: "gold", n: 4 }], "Nhận 1 Lõi Lăng Kính ngẫu nhiên khác và 4 vàng."),
-  A("dup_deal", "Thoả Thuận Sao Chép", "🖨️", 3, [{ k: "tools", id: "dup5", n: 3 }, { k: "noStar3" }], "Nhận 3 Máy Sao Chép, nhưng không thể ghép tướng lên 3 sao."),
+  A("dup_forge", "Xưởng Sao Chép", "🖨️", 3, [{ k: "tools", id: "dup5", n: 2 }, { k: "stageTool", id: "dup5", n: 1 }], "Nhận ngay 2 Máy Sao Chép; đầu mỗi giai đoạn mới nhận thêm 1 Máy Sao Chép."),
   A("titan_army", "Đạo Quân Khổng Lồ", "🗻", 3, [{ k: "team", stat: "hp", v: 0.2 }, { k: "team", stat: "armor", v: 20 }, { k: "team", stat: "mr", v: 20 }], "Cả đội +20% máu, +20 giáp và kháng phép."),
   A("warlords", "Đội Quân Bất Bại", "⚔️", 3, [{ k: "team", stat: "ad", v: 0.2 }, { k: "team", stat: "ap", v: 30 }, { k: "team", stat: "as", v: 0.15 }], "Cả đội +20% sát thương, +30 sức mạnh phép, +15% tốc đánh."),
-  A("golden_age", "Thời Hoàng Kim", "🏛️", 3, [{ k: "income", n: 3 }, { k: "interestCap", n: 2 }], "Mỗi vòng thêm 3 vàng; tiền lãi tối đa +2."),
+  A("hedge_fund", "Quỹ Đầu Tư", "🏛️", 3, [{ k: "gold", n: 15 }, { k: "interestCap", n: 5 }], "Nhận 15 vàng. Tiền lãi tối đa tăng từ 5 lên 10 (giữ 100 vàng thì mỗi vòng lãi 10)."),
 ];
 
 export const AUGMENT_BY_ID = Object.fromEntries(AUGMENTS.map((a) => [a.id, a]));

@@ -670,7 +670,7 @@ export function assignSpells(units: SpellInput[], spellBase: (cost: Cost) => num
 }
 
 /** Chiêu riêng của một tướng Tactics Fantasy, viết tay bằng ngôn ngữ chiêu ở trên. */
-export interface CustomSpell { id: string; name: string; icon: string; fx: string; dt: "p" | "m" | "t" }
+export interface CustomSpell { id: string; name: string; icon: string; fx: string; dt: "p" | "m" | "t"; tw?: string }
 /**
  * Giá trị chiêu (tính bằng "số đòn chiêu đơn mục tiêu") theo giá tướng: tướng đắt không chỉ có
  * sức mạnh chiêu gốc cao hơn (spellBase) mà chiêu còn rộng / nhiều hiệu ứng hơn.
@@ -687,6 +687,7 @@ export function makeSpell(u: SpellInput, c: CustomSpell, base: number, mults: nu
     id: c.id, name: c.name, icon: c.icon, el: u.el, physical: c.dt === "p" || (c.dt === "t" && physRole), trueDmg: c.dt === "t" || undefined,
     fx, base: c.id, variant: 0, desc: "", passive, summonName,
   };
+  if (c.tw && TWIST[c.tw]) { sp.twist = c.tw; sp.fx = scalePower(sp.fx, TWIST[c.tw].comp); }
   sp.desc = describe(sp, base, mults);
   return sp;
 }

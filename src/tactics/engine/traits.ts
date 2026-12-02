@@ -25,12 +25,12 @@ export const TRAITS: Record<string, TraitDef> = Object.fromEntries([
   // ---------------------------------------------------------------- tộc (nguyên tố)
   T({ id: "t_hoa", name: "Liệt Hỏa", icon: "🔥", group: "origin", fx: "o_fire", breaks: [2, 4, 6], vals: [0.015, 0.03, 0.05], color: "#ff7a3d",
     desc: "Đòn đánh và chiêu của tướng Liệt Hỏa thiêu đốt mục tiêu, mất {v} máu tối đa mỗi giây trong 3 giây." }),
-  T({ id: "t_bang", name: "Băng Giá", icon: "❄️", group: "origin", fx: "o_ice", breaks: [2, 4, 6], vals: [0.15, 0.25, 0.4], color: "#8fd8ff",
-    desc: "Đòn của tướng Băng Giá làm kẻ địch tê cóng: giảm {v} tốc đánh trong 2 giây." }),
+  T({ id: "t_bang", name: "Băng Giá", icon: "❄️", group: "origin", fx: "o_ice", breaks: [2, 4, 6], vals: [1, 1.5, 2.2], color: "#8fd8ff",
+    desc: "Đòn đánh và chiêu của tướng Băng Giá chồng 1 tầng Tê cóng; đủ 3 tầng, mục tiêu bị Đóng băng {v} giây (mỗi mục tiêu tối đa một lần mỗi 6 giây). Tướng Băng Giá gây thêm 20% sát thương lên mục tiêu đang bị đóng băng." }),
   T({ id: "t_thuy", name: "Thủy Triều", icon: "💧", group: "origin", fx: "o_water", breaks: [2, 4, 6], vals: [0.05, 0.09, 0.15], color: "#4aa8ff",
     desc: "Mỗi 3 giây, tướng Thủy Triều hồi {v} máu tối đa." }),
-  T({ id: "t_tho", name: "Thạch Giáp", icon: "🪨", group: "origin", fx: "o_earth", breaks: [2, 4, 6], vals: [20, 45, 80], color: "#c8a060",
-    desc: "Tướng Thạch Giáp được thêm {v} giáp và kháng phép." }),
+  T({ id: "t_tho", name: "Thạch Giáp", icon: "🪨", group: "origin", fx: "o_earth", breaks: [2, 4, 6], vals: [0.1, 0.18, 0.3], color: "#c8a060",
+    desc: "Tướng Thạch Giáp giảm {v} mọi sát thương nhận vào, kể cả sát thương chuẩn; gấp rưỡi khi còn dưới 50% máu." }),
   T({ id: "t_phong", name: "Phong Vân", icon: "🌪️", group: "origin", fx: "o_wind", breaks: [2, 4, 6], vals: [0.15, 0.3, 0.5], color: "#9ae8c0",
     desc: "Tướng Phong Vân được thêm {v} tốc đánh." }),
   T({ id: "t_doc", name: "Độc Vụ", icon: "☠️", group: "origin", fx: "o_poison", breaks: [2, 4, 6], vals: [0.01, 0.02, 0.035], color: "#9ad84a",
@@ -73,6 +73,7 @@ export const traitFx = (id: string) => TRAITS[id]?.fx ?? id;
 
 /** "20/45/80" style text of a trait's values. */
 export function traitValues(t: TraitDef): string {
+  if (t.fx === "o_ice") return t.vals.map((v) => String(v).replace(".", ",")).join("/");
   return t.vals.map((v) => (v < 1 ? `${Math.round(v * 1000) / 10}%` : String(v))).join("/");
 }
 export const traitDesc = (t: TraitDef) => t.desc.replace("{v}", traitValues(t));

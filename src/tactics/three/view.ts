@@ -44,7 +44,9 @@ export interface PlanUnit { uid: number; unitId: string; star: Star; items: stri
 interface Shown {
   actor: Actor; unitId: string; star: number; key: string; hud: HTMLElement; yaw: number; px: number; pz: number; moving: boolean;
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
-  els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement }; hpW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+  els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
+  /** Vòng sáng dưới chân tướng ★3+. */
+  aura?: THREE.Mesh; hpW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
 }
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
@@ -241,7 +243,7 @@ export class TacticsView {
   // ------------------------------------------------------------ nhân vật
   private ensure(key: string, unitId: string, star: number, enemy: boolean): Shown {
     let s = this.shown.get(key);
-    if (s && s.unitId === unitId) { if (s.star !== star) { s.star = star; this.fillHud(s, enemy); } return s; }
+    if (s && s.unitId === unitId) { if (s.star !== star) { s.star = star; s.actor.setStar(star); this.fillHud(s, enemy); this.setAura(s); } return s; }
     if (s) this.drop(key);
     const u = arenaUnit(unitId)!;
     const actor = new Actor(this.scene, this.camera, u.look, this.props);
@@ -249,20 +251,36 @@ export class TacticsView {
     hud.className = `tf-uhud ${enemy ? "foe" : "ally"}`;
     this.hudLayer.append(hud);
     s = { actor, unitId, star, key, hud, yaw: enemy ? 0 : Math.PI, px: 0, pz: 0, moving: false };
+    actor.setStar(star);
     this.fillHud(s, enemy);
+    this.setAura(s);
     this.shown.set(key, s);
     return s;
   }
   private fillHud(s: Shown, enemy: boolean) {
     const u = arenaUnit(s.unitId)!;
-    s.hud.className = `tf-uhud ${enemy ? "foe" : "ally"} c${u.cost}`;
-    s.hud.innerHTML = `<div class="st" style="color:${STAR_COL[s.star]}">${"★".repeat(s.star)}</div><div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
+    // số sao thể hiện bằng màu khung thanh máu (đồng / bạc / vàng / lăng kính) và cỡ tướng, không vẽ dãy sao
+    s.hud.className = `tf-uhud ${enemy ? "foe" : "ally"} c${u.cost} s${s.star}`;
+    s.hud.innerHTML = `<div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
     s.els = { hp: s.hud.querySelector(".hp .v") as HTMLElement, sh: s.hud.querySelector(".hp .sh") as HTMLElement, mp: s.hud.querySelector(".mp i") as HTMLElement, its: s.hud.querySelector(".its") as HTMLElement };
     s.hpW = s.shW = s.mpW = -1; s.itemSig = undefined;
+  }
+  private auraGeo = new THREE.RingGeometry(0.55, 1, 40);
+  /** Vòng sáng vàng (★3) / lăng kính (★4) dưới chân. */
+  private setAura(s: Shown) {
+    if (s.star < 3) { if (s.aura) { this.scene.remove(s.aura); s.aura = undefined; } return; }
+    if (!s.aura) {
+      s.aura = new THREE.Mesh(this.auraGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.aura.rotation.x = -Math.PI / 2;
+      this.scene.add(s.aura);
+    }
+    (s.aura.material as THREE.MeshBasicMaterial).color.set(s.star >= 4 ? "#ff9af0" : "#ffd25a");
+    s.aura.scale.setScalar(HEX * 0.36);
   }
   private drop(key: string) {
     const s = this.shown.get(key);
     if (!s) return;
+    if (s.aura) { this.scene.remove(s.aura); (s.aura.material as THREE.Material).dispose(); }
     s.actor.dispose();
     s.hud.remove();
     this.shown.delete(key);
@@ -476,6 +494,7 @@ export class TacticsView {
       case "pillar": this.fx.column(p, el, 6); break;
       case "zone": this.fx.zone(p, el, r, 2.2); break;
       case "swap": if (fp) { this.fx.burstParticles(fp.setY(0.8), el, 10, 1.6); this.fx.burstParticles(p.clone().setY(0.8), el, 10, 1.6); } break;
+      case "freeze": this.fx.spikes(p, "ice", HEX * 0.35); this.fx.burstParticles(p.clone().setY(1), "ice", 8, 1.2); break;
       case "leap": if (fp) { this.fx.dust(fp, 8); this.later(0.4, () => this.fx.dust(p, 10)); } break;
       default: this.fx.burstParticles(p.clone().setY(0.8), el, 8, 1.6);
     }
@@ -605,6 +624,12 @@ export class TacticsView {
     const u = Math.max(24, Math.round(b.x - a.x));
     if (u !== this.hexPx) { this.hexPx = u; this.hudLayer.style.setProperty("--u", `${u}px`); }
     for (const s of this.shown.values()) {
+      if (s.aura) {
+        s.aura.visible = s.hud.style.display !== "none" && !s.actor.isDead;
+        s.aura.position.set(s.px, 0.05, s.pz);
+        (s.aura.material as THREE.MeshBasicMaterial).opacity = 0.4 + Math.sin(this.time * 3) * 0.15;
+        if (s.aura.visible && Math.random() < 0.05) this.fx.rise(new THREE.Vector3(s.px, 0.1, s.pz), s.star >= 4 ? "arcane" : "light", 1, 0.5, 1.4, 0.1);
+      }
       if (s.hud.style.display === "none") continue;
       const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.62 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
       const x = Math.round(c.x), y = Math.round(c.y);
