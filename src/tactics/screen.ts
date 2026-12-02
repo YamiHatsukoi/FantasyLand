@@ -580,10 +580,14 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       sellZone.textContent = o ? `Bán ${arenaUnit(o.unitId)!.name}: +${M.sellValue(o)} vàng` : "";
       sellZone.classList.toggle("on", over);
     });
-    const overShop = (cx: number, cy: number) => { const r = shop.getBoundingClientRect(), s = sellZone.getBoundingClientRect(); return (cy > r.top && cx > r.left && cx < r.right) || (cy > s.top && cy < s.bottom && cx > s.left && cx < s.right); };
+    // bán khi thả vào HÀNG THẺ TƯỚNG (lúc cửa hàng mở) hoặc vào ô "Thả vào đây để bán" — không lấy cả khung cửa hàng
+    // (ở điện thoại khung cửa hàng phủ cả màn hình: lấy khung là kéo đổi chỗ cũng bị bán)
+    const inRect = (el: Element | null, cx: number, cy: number) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && cx > r.left && cx < r.right && cy > r.top && cy < r.bottom; };
+    const overShop = (cx: number, cy: number) => (!shop.classList.contains("mini") && inRect(shop.querySelector(".tf-shop-row"), cx, cy)) || (!sellZone.classList.contains("hidden") && inRect(sellZone, cx, cy));
     view.cv.addEventListener("pointerup", (e) => {
       const pr = press;
       press = null;
+      const sellDrop = !!view.drag && overShop(e.clientX, e.clientY);
       sellZone.classList.add("hidden");
       if (!pr) return;
       const p = me();
@@ -601,7 +605,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const dropHex = view.dropHex, dropBench = view.dropBench;
       view.drag = null; view.dropHex = null; view.dropBench = -1;
       if (!o) return;
-      if (overShop(e.clientX, e.clientY)) { act(M.sell(m, p, o.uid), "coin"); closeSide?.(); return; }
+      if (sellDrop) { act(M.sell(m, p, o.uid), "coin"); closeSide?.(); return; }
       if (dropHex) act(M.moveUnit(m, p, o.uid, dropHex), "click");
       else if (dropBench >= 0) act(M.moveUnit(m, p, o.uid, { bench: dropBench }), "click");
       else refresh();
