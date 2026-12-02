@@ -17,7 +17,7 @@ import { creatureFrame, creatureSize } from "./art/creatures";
 import { isPersonActor, portrait, type Look } from "./art/people";
 import { isKnownProp, isLitProp, isLivingProp, propArt, propKind } from "./art/props";
 import { calmMotion } from "./motion";
-import { easeInOut, easeOut, H, isMonster, Stage, W, type Actor, type Particle, type StageProp } from "./stage";
+import { ACT_KINDS, mountKey, easeInOut, easeOut, H, isMonster, mountFlies, Stage, W, type Actor, type ActKind, type Particle, type StageProp } from "./stage";
 import type { Beat, Book, Section, StageAction } from "./types";
 
 // ================================================================== helpers
@@ -325,7 +325,7 @@ export class Director {
     const order = cast.length === 1 ? [entering.size ? 1 : 2] : cast.length === 2 ? [1, 4] : cast.length === 3 ? [1, 3, 4] : [1, 2, 3, 4, 5, 0];
     cast.slice(0, 6).forEach((id, i) => {
       const s = slots[order[i] ?? i];
-      st.actors.push({ id, x: s.x, y: s.y, look: isHero(id) ? this.heroLook : undefined, facing: i === 0 ? "right" : "left", pose: "idle", phase: (i * 337) % 900 });
+      st.actors.push({ id, x: s.x, y: s.y, look: isHero(id) ? this.heroLook : undefined, facing: i === 0 ? "right" : "left", pose: "idle", phase: (i * 337) % 900, mount: this.sec.scene.mounts?.[id] ?? (isHero(id) ? this.sec.scene.mounts?.hero : undefined) });
     });
     st.cam.x = W / 2; st.cam.y = H / 2; st.cam.zoom = 1;
   }
@@ -393,7 +393,7 @@ export class Director {
     const goal = (a: Actor) => this.claimed.get(a) ?? a.to ?? a;
     const taken = st.actors
       .filter((a) => !a.hidden && !skip.has(a) && a.pose !== "dead" && goal(a).x > -8 && goal(a).x < W + 8)
-      .map((a) => ({ x: goal(a).x, y: goal(a).y, w: wOf(a.sprite ?? a.id), hero: isHero(a.id) }));
+      .map((a) => ({ x: goal(a).x, y: goal(a).y, w: a.mount ? creatureSize(mountKey(a.mount)).w * 0.5 : wOf(a.sprite ?? a.id), hero: isHero(a.id) }));
     const me = Math.max(12, wOf(sprite));
     const rows = [0, -7, -13];
     const out: { x: number; y: number }[] = [];
@@ -459,10 +459,11 @@ export class Director {
 
   // ---------------------------------------------------------------- motion
   private walk(a: Actor, x: number, y: number, run: boolean): Promise<void> {
-    const flying = isMonster(a.sprite ?? a.id) && creatureSize(a.sprite ?? a.id).flying;
-    const speed = run ? (flying ? 0.16 : 0.125) : flying ? 0.085 : isMonster(a.id) ? 0.06 : 0.05;
+    const flying = (isMonster(a.sprite ?? a.id) && creatureSize(a.sprite ?? a.id).flying) || (!!a.mount && mountFlies(a.mount));
+    // on horseback: a trot when walking, a gallop when running
+    const speed = a.mount ? (run ? 0.2 : 0.1) : run ? (flying ? 0.16 : 0.125) : flying ? 0.085 : isMonster(a.id) ? 0.06 : 0.05;
     if (a.pose === "kneel" || a.pose === "dead") a.pose = "idle";
-    a.run = run;
+    a.run = run || (!!a.mount && !flying);
     return this.stage.moveTo(a, x, y, speed);
   }
   private fadeTo(a: Actor, to: number, ms: number) {
@@ -536,9 +537,34 @@ export class Director {
   private act(a: StageAction, entered: Actor[]): { wait?: Promise<unknown>; subject?: { x: number; y: number } } {
     const st = this.stage;
     const R = a as Record<string, string | number | undefined>;
-    if ("enter" in a && a.enter) return this.enter(str(a.enter), str(R.from) || "right", R.at, Number(R.n) || 1, entered, R.n !== undefined && R.n !== "");
-    if ("move" in a && a.move) return this.go(str(a.move), R.to, false);
-    if ("run" in a && a.run) return this.go(str(a.run), R.to, true);
+    if ("enter" in a && a.enter) {
+      const from = entered.length;
+      const res = this.enter(str(a.enter), str(R.from) || "right", R.at, Number(R.n) || 1, entered, R.n !== undefined && R.n !== "", R.mount ? str(R.mount) : undefined);
+      // {"enter": "szall", "n": 3, "mount": "horse"}: they ride in
+      if (R.mount) for (const x of entered.slice(from)) x.mount = str(R.mount);
+      if (R.act) this.stage.setAct(entered.slice(from), str(R.act) as ActKind, str(R.with) || undefined);
+      return res;
+    }
+    if ("move" in a && a.move) { this.stopActs(str(a.move)); return this.go(str(a.move), R.to, false); }
+    if ("run" in a && a.run) { this.stopActs(str(a.run)); return this.go(str(a.run), R.to, true); }
+    if ("ride" in a && a.ride) return this.ride(str(a.ride), str(R.mount) || "horse");
+    if ("dismount" in a && a.dismount) return this.dismount(str(a.dismount));
+    if ("act" in a && a.act) {
+      const kind = str(a.act);
+      const who = str(R.who) || HERO;
+      if (kind !== "idle" && !ACT_KINDS.includes(kind as ActKind)) return {};
+      const list = this.group(who).filter((x) => x.pose !== "dead");
+      for (const x of list) if (x.hidden) this.bringBack(x);
+      // both sides of a fight meet on a front line and trade blows, paired off
+      if (kind === "fight" && R.with) {
+        const other = this.group(str(R.with)).filter((x) => x.pose !== "dead");
+        for (const x of other) if (x.hidden) this.bringBack(x);
+        if (this.instant) { this.stage.setAct(list, "fight", str(R.with)); this.stage.setAct(other, "fight", who); }
+        else this.stage.setFight(list, other);
+      } else this.stage.setAct(list, kind as ActKind | "idle", str(R.with) || undefined);
+      const f = list[0];
+      return { subject: f ? { x: f.x, y: f.y } : undefined };
+    }
     if ("pose" in a && a.pose) {
       // {"pose":"kneel","who":"x"} — older files: {"pose":"x","as":"kneel"} or {"pose":"kneel"}
       let pose = str(a.pose), who = str(R.who);
@@ -576,7 +602,7 @@ export class Director {
       return { subject: this.instant ? undefined : this.pointOf(R.at) };
     }
     if ("prop" in a && a.prop) return this.prop(str(a.prop), R.at, str(R.state));
-    if ("remove" in a && a.remove) return this.remove(str(a.remove));
+    if ("remove" in a && a.remove) { this.stopActs(str(a.remove)); return this.remove(str(a.remove)); }
     if ("weather" in a && a.weather) {
       const w = str(a.weather) as Stage["spec"]["weather"];
       if (["clear", "cloudy", "rain", "storm", "fog", "snow", "wind"].includes(w) && w !== st.spec.weather) st.setScene({ ...st.spec, weather: w }, this.instant ? 0 : 1800);
@@ -594,10 +620,12 @@ export class Director {
     return {};
   }
 
-  private enter(id: string, from: string, at: unknown, n: number, entered: Actor[], hasN = false) {
+  private enter(id: string, from: string, at: unknown, n: number, entered: Actor[], hasN = false, mount?: string) {
     const st = this.stage;
     const b = base(id);
     const sprite = b;
+    // riders stand as far apart as their mounts are long
+    const room = mount ? mountKey(mount) : sprite;
     const flying = isMonster(sprite) && creatureSize(sprite).flying;
     const waits: Promise<unknown>[] = [];
     // a big group shows a few of its members (and a "×N" hint), the more crowded the fewer
@@ -627,7 +655,7 @@ export class Director {
       target.x = clamp(hero.x + side * (n0 > 1 ? 40 : 30), 14, W - 14);
     }
     const side = hero && !isHero(b) ? (target.x < hero.x ? -1 : 1) : 0;
-    const spots = n0 > 1 || standing.length ? this.crowdSpots(target.x, target.y, n0, sprite, side, new Set()) : [{ x: target.x, y: target.y }];
+    const spots = n0 > 1 || standing.length ? this.crowdSpots(target.x, target.y, n0, room, side, new Set()) : [{ x: target.x, y: target.y }];
     for (let k = 0; k < n0; k++) {
       const tx = spots[k].x, ty = spots[k].y;
       let a = reuse[k];
@@ -723,6 +751,9 @@ export class Director {
     const one = (a: Actor): Promise<unknown> | void => {
       const waits: Promise<unknown>[] = [];
       if (a.hidden) this.bringBack(a);
+      if (pose === "dead") a.act = undefined;
+      // a rider who falls leaves the mount standing; kneeling means getting down first
+      if (a.mount && (pose === "dead" || pose === "kneel")) this.leaveMount(a);
       if (this.doa.has(base(a.id)) && (pose === "dead" || pose === "kneel")) { a.pose = pose === "kneel" && isMonster(a.sprite ?? a.id) ? "idle" : (pose as Actor["pose"]); return; }
       const fly = isMonster(a.sprite ?? a.id) && creatureSize(a.sprite ?? a.id).flying;
       switch (pose) {
@@ -780,6 +811,41 @@ export class Director {
     for (const a of list) waits.push(this.after(a, () => one(a)));
     const f = list[0];
     return { wait: Promise.all(waits), subject: f ? { x: f.x, y: f.y } : undefined };
+  }
+
+  private stopActs(id: string) {
+    for (const x of this.group(id)) x.act = undefined;
+  }
+  /** Mounts the actor(s): a horse standing near is the one ridden (it leaves the props). */
+  private ride(id: string, mount: string) {
+    const st = this.stage;
+    const list = this.group(id).filter((x) => x.pose !== "dead");
+    const who = list.length ? list : [this.ensure(id)];
+    for (const x of who) {
+      if (x.hidden) this.bringBack(x);
+      const near = st.props.find((p) => isLivingProp(p.word) && Math.abs(p.x - x.x) < 60);
+      if (near && /horse|ngựa/.test(mount)) st.props = st.props.filter((p) => p !== near);
+      x.mount = mount;
+      if (x.pose === "kneel") x.pose = "idle";
+      if (!this.instant) { this.dust(x.x, x.y, 5); sfx("step"); }
+    }
+    const f = who[0];
+    return { subject: f ? { x: f.x, y: f.y } : undefined };
+  }
+  private leaveMount(x: Actor) {
+    const m = x.mount!;
+    x.mount = undefined;
+    // the horse stays where it stood (a flying mount takes off)
+    if (/horse|pony|steed|ngựa/.test(m) && !mountFlies(m)) {
+      this.stage.props.push({ id: `mount-${this.uid++}`, word: "horse", state: "", x: clamp(x.x + (x.facing === "left" ? 14 : -14), 12, W - 12), y: x.y - 1, alpha: 1, born: this.stage.now, flip: x.facing === "right" });
+    }
+    if (!this.instant) this.dust(x.x, x.y, 4);
+  }
+  private dismount(id: string) {
+    const list = this.group(id).filter((x) => x.mount);
+    for (const x of list) this.leaveMount(x);
+    const f = list[0];
+    return { subject: f ? { x: f.x, y: f.y } : undefined };
   }
 
   private remove(id: string) {
@@ -1564,7 +1630,7 @@ export class Performance {
     this.caption.classList.add("typing");
     this.text.textContent = "";
     const t0 = performance.now();
-    const cps = 48;
+    const cps = 48 * 7;
     const step = () => {
       const n = Math.min(this.full.length, Math.floor(((performance.now() - t0) / 1000) * cps) + 1);
       this.text.textContent = this.full.slice(0, n);

@@ -403,6 +403,8 @@ export interface Scene {
   loc?: string;
   /** The section plays as a walkable area (explore mode). */
   explore?: boolean;
+  /** Who is riding what as the section opens ({"lonewolf": "horse"}): drawn seated on the mount. */
+  mounts?: Record<string, string>;
 }
 
 /** A distinct physical spot of a book (locations.json): every section at the same spot shares it. */
@@ -426,7 +428,12 @@ export interface Beat {
 }
 
 export type StageAction = Record<string, string | number | undefined> & (
-  | { enter: string; from?: string; at?: number; n?: number }
+  | { enter: string; from?: string; at?: number; n?: number; mount?: string; act?: string; with?: string }
+  /** The actor(s) climb on a mount (a horse standing nearby is the one taken). */
+  | { ride: string; mount?: string }
+  | { dismount: string }
+  /** A group keeps doing something until moved, removed or set to "idle": fight (with another group), work, cheer, panic, flee, patrol, search, talk, cower, pray, row, haul, guard, chase, dance. */
+  | { act: string; who?: string; with?: string }
   | { move: string; to: number | string }
   | { run: string; to: number | string }
   | { pose: string }

@@ -8,12 +8,13 @@
  * screen-wide effects (fades, flashes, darkness) are drawn crisp. Scenes can be swapped with a
  * crossfade (weather or time of day changing).
  */
-import { creatureFrame, creatureSize, isCreature, type CPose } from "./art/creatures";
+import { creatureFrame, creatureKey, creatureSize, isCreature, type CPose } from "./art/creatures";
 import { emoteFrame } from "./art/emotes";
 import { isPersonActor, lookFor, personFrame, type Facing, type Look, type Pose } from "./art/people";
 import { isLivingProp, propArt, type PropArt } from "./art/props";
 import { makeScene, type SceneHandle, type SceneSpec } from "./art/scene";
 import { calmMotion, Pacer } from "./motion";
+import { sfx } from "../audio/sfx";
 
 export const W = 320;
 export const H = 180;
@@ -53,7 +54,94 @@ export interface Actor {
   lunge?: number;
   /** Lead of a group bigger than the members shown: how many there are ("×N" hint). */
   crowd?: number;
+  /** Riding this mount (a creature id: "horse", "zlanbeast"…): drawn seated on it, galloping when moving. */
+  mount?: string;
+  /** A group activity played over and over until something else is asked of the actor (fighting, working, cheering…). */
+  act?: Activity;
 }
+
+/** What a group keeps doing while the text describes it ("the soldiers are fighting", "slaves haul ore"). */
+export interface Activity {
+  kind: ActKind;
+  /** The other side (fight, chase, talk): an actor id or group name. */
+  with?: string;
+  /** Next step of the loop (stage time). */
+  next: number;
+  /** Where the actor stood when it began (patrol, search, haul stay around it). */
+  x0: number;
+  y0: number;
+  /** Step counter (alternating moves). */
+  n: number;
+  /** The one opponent this fighter is paired with (fight). */
+  foe?: string;
+}
+export type ActKind = "fight" | "work" | "cheer" | "panic" | "flee" | "patrol" | "search" | "talk" | "cower" | "pray" | "row" | "haul" | "guard" | "chase" | "dance";
+export const ACT_KINDS: ActKind[] = ["fight", "work", "cheer", "panic", "flee", "patrol", "search", "talk", "cower", "pray", "row", "haul", "guard", "chase", "dance"];
+
+/** The creature a mount word is drawn as ("zlanbeast" → a kraan-like flyer, "warhorse" → horse). */
+export function mountKey(id: string): string {
+  const w = id.toLowerCase();
+  if (/horse|pony|steed|stallion|mare|charger|ngựa/.test(w)) return "horse";
+  if (/zlanbeast|kraan|itikar|black-bird|bird|griffin|eagle|skyrider/.test(w)) return "kraan";
+  if (/dragon/.test(w)) return "dragon";
+  if (/doomwolf|wolf/.test(w)) return "wolf";
+  const k = creatureKey(id);
+  return k && !k.includes("rider") ? k : "horse";
+}
+export const mountFlies = (id: string) => creatureSize(mountKey(id)).flying;
+
+/** Height of a mount's back above its feet (from its idle frame: the highest opaque pixel over its middle). */
+const backCache = new Map<string, number>();
+/** Seat height as a share of the frame for mounts whose wings or neck rise above the back. */
+const SEAT: Record<string, number> = { kraan: 0.4, dragon: 0.46, bird: 0.42, bat: 0.4, "winged-serpent": 0.4 };
+function mountBack(key: string): number {
+  const hit = backCache.get(key);
+  if (hit !== undefined) return hit;
+  if (SEAT[key]) {
+    const fr0 = creatureFrame(key, "idle", 0, "right");
+    const v = Math.round(fr0.height * SEAT[key]);
+    backCache.set(key, v);
+    return v;
+  }
+  const fr = creatureFrame(key, "idle", 0, "right");
+  const g = fr.getContext("2d")!;
+  const d = g.getImageData(0, 0, fr.width, fr.height).data;
+  let top = fr.height;
+  for (let x = Math.floor(fr.width * 0.38); x < Math.ceil(fr.width * 0.58); x++)
+    for (let y = 0; y < fr.height; y++) if (d[(y * fr.width + x) * 4 + 3] > 40) { top = Math.min(top, y); break; }
+  const back = Math.max(8, fr.height - top - 2);
+  backCache.set(key, back);
+  return back;
+}
+
+/** A rider seated on its mount: the mount's frame with the rider's upper body above its back and the legs folded down its flank. */
+function riding(a: Actor, t: number, rider: HTMLCanvasElement): HTMLCanvasElement {
+  const key = mountKey(a.mount!);
+  const moving = !!a.to;
+  const mf = creatureFrame(key, a.pose === "dead" ? "dead" : moving ? "move" : "idle", Math.floor((t + a.phase) / (moving ? (a.run ? 80 : 120) : 520)), a.facing === "right" ? "right" : "left");
+  let byMount = rideCache.get(rider);
+  if (!byMount) { byMount = new WeakMap(); rideCache.set(rider, byMount); }
+  const hit = byMount.get(mf);
+  if (hit) return hit;
+  const back = mountBack(key);
+  const hgt = rider.height, cut = Math.round(hgt * 0.62);
+  const legs = Math.round((hgt - cut) * 0.55);
+  const W2 = Math.max(mf.width, rider.width), H2 = Math.max(mf.height, back + cut + 2);
+  const c = document.createElement("canvas");
+  c.width = W2; c.height = H2;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = false;
+  const mx = Math.round((W2 - mf.width) / 2), my = H2 - mf.height;
+  const seatY = H2 - back;
+  const rx = Math.round((W2 - rider.width) / 2) + (a.facing === "right" ? -2 : 2);
+  // legs hang down the far flank, then the mount, then the upper body and the near leg over it
+  g.drawImage(rider, 0, cut, rider.width, hgt - cut, rx, seatY - 2, rider.width, legs);
+  g.drawImage(mf, mx, my);
+  g.drawImage(rider, 0, 0, rider.width, cut, rx, seatY - cut + 1, rider.width, cut);
+  byMount.set(mf, c);
+  return c;
+}
+const rideCache = new WeakMap<HTMLCanvasElement, WeakMap<HTMLCanvasElement, HTMLCanvasElement>>();
 
 export const isMonster = (id: string) => !isPersonActor(id) && isCreature(id);
 const spriteOf = (a: Actor) => a.sprite ?? a.id;
@@ -66,8 +154,9 @@ export function actorFrame(a: Actor, t: number): HTMLCanvasElement {
     pose = a.once.pose;
     f = Math.floor((t - a.once.at) / 110);
   }
-  const kneel = pose === "kneel";
-  if (kneel) pose = "idle";
+  const kneel = pose === "kneel" && !a.mount;
+  if (pose === "kneel") pose = "idle";
+  if (a.mount && pose === "dead") pose = "hurt";
   let fr: HTMLCanvasElement;
   if (isMonster(id)) {
     const p = (pose === "walk" ? "move" : pose === "cast" ? "attack" : pose) as CPose;
@@ -76,6 +165,7 @@ export function actorFrame(a: Actor, t: number): HTMLCanvasElement {
     const p = (pose === "move" ? "walk" : pose) as Pose;
     fr = personFrame(a.look ?? lookFor(id), a.facing, p, f);
   }
+  if (a.mount) return riding(a, t, fr);
   return kneel ? kneeling(fr) : fr;
 }
 
@@ -318,6 +408,183 @@ export class Stage {
     a.once = { pose, at: this.now, ms };
   }
 
+  /**
+   * Two groups come to blows: they meet on a front line between them, each fighter paired with one
+   * opponent (the bigger side doubles up), facing it a step apart, and they trade blows from there.
+   */
+  setFight(side: Actor[], other: Actor[]) {
+    if (!side.length || !other.length) { this.setAct(side, "fight"); this.setAct(other, "fight"); return; }
+    const cx = (l: Actor[]) => l.reduce((s, a) => s + a.x, 0) / l.length;
+    const ax = cx(side), bx = cx(other);
+    const dir = bx >= ax ? 1 : -1;
+    const mid = Math.max(60, Math.min(W - 60, (ax + bx) / 2));
+    // duels spread across the field: pair i stands at its own spot, the two foes a step apart
+    const pairs = Math.max(side.length, other.length);
+    const gap = Math.min(40, 220 / Math.max(1, pairs));
+    const yb = Math.max(...[...side, ...other].map((a) => a.y));
+    const spot = (i: number) => ({ x: Math.max(20, Math.min(W - 20, mid + (i - (pairs - 1) / 2) * gap)), y: yb - (i % 3) * 4 });
+    const place = (list: Actor[], s: number, opp: Actor[]) => list.forEach((a, i) => {
+      const o = opp[i % opp.length];
+      const p = spot(i < opp.length || list.length <= opp.length ? i : i % opp.length);
+      const extra = i >= Math.max(opp.length, 1) && list.length > opp.length ? 9 : 0;
+      const x = p.x + s * (10 + extra), y = p.y + (extra ? 3 : 0);
+      a.act = { kind: "fight", with: o.id.split("#")[0], foe: o.id, next: this.now + 500 + i * 140 + Math.random() * 300, x0: x, y0: y, n: i };
+      a.facing = s < 0 ? "right" : "left";
+      a.run = true;
+      void this.moveTo(a, Math.max(8, Math.min(W - 8, x)), y, a.mount ? 0.18 : 0.1);
+    });
+    place(side, -dir, other);
+    place(other, dir, side);
+  }
+
+  /** Starts (or stops, kind "idle") a group activity for these actors. */
+  setAct(list: Actor[], kind: ActKind | "idle", other?: string) {
+    list.forEach((a, i) => {
+      if (kind === "idle") { a.act = undefined; if (a.pose === "kneel" && !a.mount) a.pose = "idle"; return; }
+      a.act = { kind, with: other, next: this.now + 120 + i * 170 + Math.random() * 260, x0: a.x, y0: a.y, n: i };
+      if (kind === "cower" || kind === "pray" || kind === "row") a.pose = a.mount ? a.pose : "kneel";
+    });
+  }
+
+  private lastActSfx = 0;
+  private actSfx(name: string, arg?: string) {
+    if (this.now - this.lastActSfx < 380 || calmMotion()) return;
+    this.lastActSfx = this.now;
+    sfx(name, arg);
+  }
+  private actFoe(a: Actor): Actor | undefined {
+    const pair = a.act?.foe ? this.actors.find((o) => o.id === a.act!.foe && !o.hidden && o.pose !== "dead") : undefined;
+    if (pair) return pair;
+    const w = a.act?.with;
+    if (!w) return undefined;
+    const b = w.split("#")[0];
+    let best: Actor | undefined, bd = Infinity;
+    for (const o of this.actors) {
+      if (o === a || o.hidden || o.pose === "dead" || (o.id.split("#")[0] !== b && o.id !== w)) continue;
+      const d = Math.abs(o.x - a.x) + Math.abs(o.y - a.y) * 2;
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  }
+  private actWalk(a: Actor, x: number, y: number, speed: number, run = false) {
+    if (a.pose === "kneel") a.pose = "idle";
+    a.run = run;
+    void this.moveTo(a, Math.max(8, Math.min(W - 8, x)), y, a.mount ? speed * 1.8 : speed);
+  }
+
+  /** One step of every activity that is due: fights trade blows, workers swing their tools, crowds cheer… */
+  private stepActs(t: number) {
+    for (const a of this.actors) {
+      const act = a.act;
+      if (!act || a.hidden || a.pose === "dead" || t < act.next) continue;
+      act.n++;
+      const jit = (lo: number, hi: number) => t + lo + Math.random() * (hi - lo);
+      const face = (o: Actor) => { if (Math.abs(o.x - a.x) > 2) a.facing = o.x > a.x ? "right" : "left"; };
+      switch (act.kind) {
+        case "fight": {
+          const o = this.actFoe(a);
+          if (o && !a.to) {
+            face(o);
+            const gap = Math.abs(o.x - a.x);
+            if (gap > 30 && !a.act?.foe) { this.actWalk(a, o.x + (a.x < o.x ? -20 : 20), o.y + (Math.random() - 0.5) * 4, 0.07, true); act.next = jit(500, 800); break; }
+            this.play(a, "attack", 420);
+            a.lunge = 8;
+            const dir = a.facing === "left" ? -1 : 1;
+            setTimeout(() => {
+              if (o.hidden || o.pose === "dead") return;
+              o.flash = this.now + 90;
+              o.shake = this.now + 200;
+              if (Math.random() < 0.35) this.play(o, "hurt", 320);
+              this.burst(o.x - dir * 6, o.y - 24, Math.random() < 0.5 ? "#ffe8a0" : "#d8d8e8", 5, 1.4, { g: 0.008, floor: o.y });
+            }, 170);
+            this.actSfx(Math.random() < 0.5 ? "hit" : "whoosh");
+          } else if (!o) {
+            // no named foe: swing at the air in the direction faced (a melee in the distance)
+            this.play(a, "attack", 420);
+            a.lunge = 6;
+            if (Math.random() < 0.3) a.facing = a.facing === "left" ? "right" : "left";
+          }
+          act.next = jit(650, 1150);
+          break;
+        }
+        case "work": {
+          this.play(a, "attack", 520);
+          const dir = a.facing === "left" ? -1 : 1;
+          for (let i = 0; i < 4; i++) this.particles.push({ x: a.x + dir * 12 + (Math.random() - 0.5) * 6, y: a.y - 2, vx: dir * (0.1 + Math.random() * 0.4), vy: -0.2 - Math.random() * 0.3, life: 0, max: 600, col: "rgba(180,160,130,.7)", size: 2, shape: "puff", grow: 4, drag: 0.25 });
+          if (act.n % 3 === 0) this.actSfx("hit");
+          act.next = jit(800, 1200);
+          break;
+        }
+        case "cheer":
+        case "dance": {
+          void this.tween(a as unknown as Record<string, number>, "z", 6, 140).then(() => this.tween(a as unknown as Record<string, number>, "z", 0, 160));
+          if (act.kind === "dance" || Math.random() < 0.3) a.facing = a.facing === "left" ? "right" : "left";
+          if (act.kind === "cheer" && Math.random() < 0.18) a.emote = { kind: "!", at: t, until: t + 900 };
+          act.next = jit(act.kind === "dance" ? 380 : 520, act.kind === "dance" ? 520 : 1000);
+          break;
+        }
+        case "panic": {
+          if (!a.to) this.actWalk(a, act.x0 + (Math.random() - 0.5) * 90, act.y0 + (Math.random() - 0.5) * 6, 0.11, true);
+          if (Math.random() < 0.25) a.emote = { kind: "sweat", at: t, until: t + 900 };
+          act.next = jit(500, 900);
+          break;
+        }
+        case "flee": {
+          const left = a.x < W / 2;
+          a.act = undefined;
+          a.facing = left ? "left" : "right";
+          a.run = true;
+          void this.moveTo(a, left ? -30 : W + 30, a.y + (Math.random() - 0.5) * 6, a.mount ? 0.2 : 0.13).then(() => { a.hidden = true; });
+          break;
+        }
+        case "patrol": {
+          if (!a.to) { const dx = act.n % 2 ? 46 : -46; a.facing = dx > 0 ? "right" : "left"; this.actWalk(a, act.x0 + dx, act.y0, 0.035); }
+          act.next = jit(1400, 2000);
+          break;
+        }
+        case "search": {
+          if (!a.to) this.actWalk(a, act.x0 + (Math.random() - 0.5) * 70, act.y0 + (Math.random() - 0.5) * 6, 0.04);
+          if (Math.random() < 0.25) a.emote = { kind: "?", at: t, until: t + 1000 };
+          act.next = jit(1300, 2200);
+          break;
+        }
+        case "haul": {
+          if (!a.to) { const dx = act.n % 2 ? 36 : 0; a.facing = act.n % 2 ? "right" : "left"; this.actWalk(a, act.x0 + dx, act.y0, 0.025); }
+          act.next = jit(1600, 2200);
+          break;
+        }
+        case "talk": {
+          const o = this.actFoe(a) ?? this.actors.find((x) => x !== a && !x.hidden && x.pose !== "dead" && x.id.split("#")[0] === a.id.split("#")[0]);
+          if (o) face(o);
+          if (act.n % 2 === 0) a.emote = { kind: "...", at: t, until: t + 1300 };
+          act.next = jit(1500, 2600);
+          break;
+        }
+        case "cower":
+          a.shake = t + 300;
+          act.next = jit(900, 1600);
+          break;
+        case "pray":
+          act.next = jit(3000, 4000);
+          break;
+        case "row":
+          a.lunge = act.n % 2 ? 5 : -4;
+          act.next = jit(650, 750);
+          break;
+        case "guard":
+          a.facing = a.facing === "left" ? "right" : "left";
+          act.next = jit(1600, 2800);
+          break;
+        case "chase": {
+          const o = this.actFoe(a);
+          if (o) { face(o); this.actWalk(a, o.x + (a.x < o.x ? -16 : 16), o.y, 0.11, true); }
+          act.next = jit(300, 500);
+          break;
+        }
+      }
+    }
+  }
+
   moveTo(a: Actor, x: number, y = a.y, speed = 0.06): Promise<void> {
     return new Promise((res) => {
       if (a.pose === "idle" || a.pose === "kneel" || a.pose === "walk" || a.pose === "move") a.pose = "walk";
@@ -479,6 +746,7 @@ export class Stage {
       };
       if (art.flat) draw(); else standing.push({ y: p.y - 0.5, draw });
     }
+    this.stepActs(t);
     // movement
     for (const a of this.actors) {
       if (a.lunge) a.lunge *= Math.pow(0.004, dt / 1000);
@@ -543,7 +811,7 @@ export class Stage {
     const lift = a.z ?? 0;
     let x = Math.round(a.x - w / 2 + (a.lunge ?? 0) * (a.facing === "left" ? -1 : 1)), y = Math.round(a.y - h - lift);
     if (a.shake && t < a.shake) x += Math.round((Math.random() - 0.5) * 3);
-    const flying = isMonster(id) && creatureSize(id).flying && a.pose !== "dead";
+    const flying = ((isMonster(id) && creatureSize(id).flying) || (!!a.mount && mountFlies(a.mount))) && a.pose !== "dead";
     if (flying) y -= 18 + Math.round(Math.sin((t + a.phase) / 300) * 3);
     const alpha = a.alpha ?? 1;
     // shadow (smaller the higher it is)
