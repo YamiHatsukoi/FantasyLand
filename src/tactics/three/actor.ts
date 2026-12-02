@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { blobGeo, blobMat } from "./blob";
 import "../hd2d/chargen.js";
 import "../hd2d/anims.js";
+import "../hd2d/anims-tf.js";
 import "../hd2d/charrig.js";
 import type { Look, Weapon } from "../look";
 
@@ -62,7 +63,7 @@ export const UNIT_SCALE = 1.12;
 /** Ngả nhân vật về phía camera (rad): camera TFT nhìn chếch từ trên cao, đứng thẳng thì sprite trông bẹt. */
 export const LEAN = 0.4;
 
-export interface RigOpts { opts: Record<string, unknown>; colors: Record<string, string[]>; stance: string | null; cls: string; scale: number; shield: boolean }
+export interface RigOpts { opts: Record<string, unknown>; colors: Record<string, string[]>; stance: string | null; cls: string; scale: number; shield: boolean; wep: string }
 
 /** Tuỳ chọn dựng nhân vật người từ ngoại hình tướng. */
 export function rigOptsOf(L: Look): RigOpts {
@@ -101,7 +102,7 @@ export function rigOptsOf(L: Look): RigOpts {
     gear: ramp(L.cloth2), gem: ramp(L.glow ?? L.trim ?? "#6ae0c8"), feetc: ramp(armor >= 2 ? "#9aa0b0" : "#7a5a3a"),
   };
   const scale = UNIT_SCALE * (L.scale ?? 1) * (L.body === "big" ? 1.12 : goblin ? 1.05 : 1);
-  return { opts, colors, stance: cls === "unarmed" || cls === "monk" ? null : cls, cls, scale, shield: L.off === "shield" };
+  return { opts, colors, stance: cls === "unarmed" || cls === "monk" ? null : cls, cls, scale, shield: L.off === "shield", wep: L.weapon ?? "none" };
 }
 
 /** Dáng đứng chờ theo vai trò + vũ khí (xem idlePose trong hd2d/charrig.js). */
@@ -119,10 +120,17 @@ function idleKind(role: string | undefined, cls: string, shield: boolean, id?: s
   if (role === "support") return "support";
   return "warrior";
 }
-/** Động tác vặt có sẵn trong anims.js cho từng kiểu đứng. */
+/** Động tác vặt khi đứng chờ, riêng từng kiểu (anims.js + anims-tf.js). */
 const FIDGET: Record<string, string[]> = {
-  warrior: ["gesture", "stretch"], heavy: ["stretch"], tank: ["gesture"], assassin: ["gesture"], archer: ["gesture", "stretch"],
-  gunner: ["gesture"], mage: ["spell", "gesture"], caster: ["spell"], support: ["gesture"], bard: ["cheer"], brawler: ["gesture", "stretch"], spear: ["gesture"],
+  warrior: ["twirl", "stretch"], heavy: ["plant", "stretch"], tank: ["plant", "gesture"], assassin: ["flip", "twirl"], archer: ["scan", "stretch"],
+  gunner: ["scan", "gesture"], mage: ["plant", "spell"], caster: ["twirl", "spell"], support: ["pray", "gesture"], bard: ["cheer", "lt1"], brawler: ["flex", "stretch"], spear: ["twirl", "plant"],
+};
+/** Bộ đòn đánh riêng theo vũ khí (tên vũ khí trong Look). */
+const WEAPON_COMBO: Record<string, string[]> = {
+  dagger: ["dg1", "dg2", "dg3"], daggers: ["dg1", "dg2", "dg3"], claws: ["cl1", "cl2"],
+  axe: ["hm1", "hm2"], hammer: ["hm1", "hm2"], wrench: ["hm2", "hm1"], katana: ["kt1", "kt2"], scythe: ["sc1"],
+  gun: ["gn1"], crossbow: ["gn1"], cannon: ["gn1"], book: ["bk1"], orb: ["orb1"], flask: ["fl1"], fan: ["fan1"], lute: ["lt1"],
+  fists: ["u1", "u2", "k1", "u3"],
 };
 
 // ------------------------------------------------------------ một nhân vật trên sân
@@ -244,7 +252,9 @@ export class Actor {
     const r = this.ro!;
     if (r.cls === "bow") { this.aimT = 0.5 / Math.max(0.7, speed); setTimeout(() => this.rig?.play("bow_release", { speed: 1.4 }), 380 / Math.max(0.7, speed)); return 0.4 / Math.max(0.7, speed); }
     const C = window.HD2DCombat?.classes?.[r.cls] ?? window.HD2DCombat?.classes?.unarmed;
-    const list: string[] = C?.combo ?? ["u1"];
+    // đòn riêng theo vũ khí cụ thể (anims-tf.js); còn lại dùng bộ đòn theo lớp vũ khí
+    const list: string[] = (WEAPON_COMBO[r.wep] ?? C?.combo ?? ["u1"]).filter((n: string) => window.HD2DAnims[n]);
+    if (!list.length) list.push("u1");
     const name = list[this.combo++ % list.length];
     const def = window.HD2DAnims[name];
     const sp = Math.max(1, Math.min(2.2, ((def?.dur ?? 0.5) / 0.55) * speed));

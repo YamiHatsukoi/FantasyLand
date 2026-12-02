@@ -295,10 +295,11 @@
           P('hipL', -0.85, 0, 0.2); P('kneeL', 1.05, 0, 0); P('hipR', 0.05, 0, -0.2); P('kneeR', 0.95, 0, 0);
           P('shoulderR', -0.75, 0, -0.55); P('elbowR', -1.5, 0, 0); P('gripR', -0.4, 0, 0);
           P('shoulderL', 0.35, 0, 0.5); P('elbowL', -1.25, 0, 0); P('gripL', -1.8, 0, 0); dy(-0.16 + 0.03 * fast); break;
-        case 'archer':    // dồn trọng tâm một chân, cung hạ thấp, đầu quét nhìn xa
-          P('hips', 0.02, -0.15, 0.07); P('neck', 0.03, 0.35 * Math.sin(t * 0.55), 0);
-          P('hipL', -0.12, 0, 0.18); P('kneeL', 0.28, 0, 0); P('hipR', 0.06, 0, -0.04); P('kneeR', 0.05, 0, 0);
-          P('shoulderR', 0.1, 0, -0.18); P('elbowR', -0.4, 0, 0); b.hips.position.x += 0.025 * w; dy(-0.02 - 0.008 * br); break;
+        case 'archer':    // đứng nghiêng, cung giương chéo trước người, tay phải đặt tên lên dây; đầu quét nhìn xa
+          P('hips', 0.0, -0.55, 0.05); P('neck', 0.02, 0.55 + 0.25 * Math.sin(t * 0.55), 0);
+          P('hipL', -0.2, 0, 0.2); P('kneeL', 0.2, 0, 0); P('hipR', 0.12, 0, -0.14); P('kneeR', 0.08, 0, 0);
+          P('shoulderL', -1.0, 0, 0.25); P('elbowL', -0.35, 0, 0);
+          P('shoulderR', -1.25 + 0.05 * br, 0, -0.1); P('elbowR', -1.9, 0, 0); dy(-0.01 - 0.008 * br); break;
         case 'gunner':    // bưng nỏ chéo ngực, mũi chĩa xuống đất, xoay nhẹ
           P('hips', 0.05, -0.3 + 0.05 * sl, 0); P('neck', 0, 0.3, 0);
           P('hipL', -0.3, 0, 0.12); P('kneeL', 0.3, 0, 0); P('hipR', 0.15, 0, -0.12); P('kneeR', 0.15, 0, 0); dy(-0.03 - 0.008 * br); break;
