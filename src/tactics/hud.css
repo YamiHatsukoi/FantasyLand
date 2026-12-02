@@ -461,3 +461,32 @@
 .g-augs .hd { animation: gDrop .4s cubic-bezier(.2, .9, .3, 1) backwards; }
 .g-carousel { animation: gDrop .4s cubic-bezier(.2, .9, .3, 1); }
 @media (prefers-reduced-motion: reduce) { .tf-screen *, .g-fly { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* ---------------------------------------------------------------- biểu tượng vẽ riêng (glyphs.ts / art.ts) */
+.tf-gl { width: 1em; height: 1em; display: inline-block; vertical-align: -.15em; flex: none; overflow: visible; }
+.g-trait .hx > span { filter: none !important; opacity: 1 !important; display: grid; place-items: center; color: #c8d0d8; }
+.g-trait .hx .tf-gl { width: calc(32px * var(--k)); height: calc(32px * var(--k)); }
+.g-trait.on .hx > span { color: #1a1206; }
+.g-trait.on.silver .hx > span, .g-trait.on.gold .hx > span, .g-trait.on.prism .hx > span { color: #241a08; }
+.g-card .trs i { color: #e8eef2; }
+.g-card .trs i .tf-gl { width: 72%; height: 72%; }
+.g-aug .gem > span { color: var(--tc); }
+.g-aug .gem > span .tf-gl { width: 62%; height: 62%; filter: drop-shadow(0 0 calc(6px * var(--k)) var(--tc)); }
+.tf-aug-mini .agl { display: grid; place-items: center; width: 34px; height: 38px; flex: none; color: #f0d79a; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: radial-gradient(circle at 50% 35%, #2a3a50, #08101a); }
+.tf-aug-mini.t1 .agl { color: #d8e0ea; } .tf-aug-mini.t3 .agl { color: #f0a8ff; }
+.tf-aug-mini .agl .tf-gl { width: 22px; height: 22px; }
+.tf-trow .hex { color: var(--c); display: grid; place-items: center; }
+.tf-trow .hex .tf-gl { width: 22px; height: 22px; }
+.tf-chip .tf-gl { color: var(--c); }
+.tf-spell .ic { color: var(--gl); display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #2a3a50, #08101a); box-shadow: 0 0 0 1px var(--gm); }
+.tf-spell .ic .tf-gl { width: 1.05em; height: 1.05em; }
+.tf-cell small.trg { display: flex; gap: 4px; justify-content: center; color: #c8aa6e; }
+.tf-cell small.trg .tf-gl { width: 14px; height: 14px; }
+.avi { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; image-rendering: pixelated; border-radius: 50%; }
+.g-pl .av > span, .g-carousel .who .av > span { overflow: hidden; }
+.g-pl .av > span .avi { transform: scale(1.25); transform-origin: 50% 20%; }
+.g-end .av { overflow: hidden; } .g-end .av .avi { transform: scale(1.25); transform-origin: 50% 20%; }
+.g-me .av { background: radial-gradient(circle at 50% 40%, #1a2a3a, #06101a) !important; }
+.g-end .rk .tf-rank-em { vertical-align: middle; }
+.tf-gems .tf-ico, .tf-acard small .tf-ico, .tf-btn .tf-ico { color: #c890ff; }
+.tf-x .tf-ico { width: 60%; height: 60%; }

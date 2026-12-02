@@ -14,7 +14,7 @@ import { AUGMENT_BY_ID, AUGMENTS } from "./engine/augments";
 import { DT, type ArenaBattle, type Fighter } from "./engine/combat";
 import { COMPONENTS, ITEMS, combine, isComponent, isTool, itemStatText } from "./engine/items";
 import * as M from "./engine/match";
-import { POINTS_PER_DIV, TIERS, applyResult, newRank, rankIcon, rankName, tierOf, type RankState } from "./engine/rank";
+import { POINTS_PER_DIV, TIERS, applyResult, newRank, rankName, tierOf, type RankState } from "./engine/rank";
 import { starValues } from "./engine/spells";
 import { TRAITS, traitDesc, traitTier } from "./engine/traits";
 import type { Star } from "./engine/types";
@@ -24,6 +24,7 @@ import { COST_COL, STAR_COL, TacticsView } from "./three/view";
 import "./style.css";
 import "./hud.css";
 import { icon } from "./icons";
+import { augGlyph, avatarUnit, rankEmblem, spellGlyph, traitGlyph } from "./art";
 
 // ------------------------------------------------------------ lưu trên máy
 /** gems = Ngọc mua sân; arenas = sân đã có; arena = sân đang dùng. */
@@ -72,7 +73,7 @@ function itemCard(id: string): HTMLElement {
 /** Hiệu ứng đẩy lên thẻ nổi giữa màn hình, chạm ra ngoài để đóng. */
 function popup(host: HTMLElement, content: Node, cls = ""): () => void {
   const back = h("div", { class: "tf-pop-back" });
-  const box = h("div", { class: `tf-pop ${cls}` }, content, h("button", { class: "tf-x", type: "button", onclick: () => close() }, "✕"));
+  const box = h("div", { class: `tf-pop ${cls}` }, content, h("button", { class: "tf-x", type: "button", onclick: () => close() }, icon("close")));
   back.addEventListener("pointerdown", (e) => { if (e.target === back) close(); });
   back.append(box);
   host.append(back);
@@ -96,6 +97,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   let mode: "lobby" | "match" | "end" = "lobby";
   let tick: (dt: number) => void = () => undefined;
 
+  /** Avatar người chơi: chân dung một tướng (cố định theo tên). */
+  const avatarImg = (p: { name: string; cpu: boolean; id: number }) => h("img", { class: "avi", src: view.portrait(avatarUnit(p.name, p.cpu, p.id)), alt: "", draggable: false });
   const fit = () => {
     // cỡ giao diện theo màn hình (1 ≈ 1280×720): điện thoại ngang ~0.55, máy tính lớn tới 1.15
     // màn máy tính (tỉ lệ < 1.9) dùng giao diện nhỏ hơn 15% cho sân rộng rãi
@@ -131,19 +134,19 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       h("div", { class: "top" },
         h("img", { class: "pic", src: view.portrait(unitId, true), alt: "" }),
         h("div", { class: "grow" },
-          h("div", { class: "nm" }, h("span", { class: "stars", style: `color:${STAR_COL[star]}` }, "★".repeat(star)), " ", u.name),
+          h("div", { class: "nm" }, h("span", { class: "stars", style: `color:${STAR_COL[star]}` }, Array.from({ length: star }, () => icon("star"))), " ", u.name),
           h("div", { class: "sub" }, h("span", { class: "cost", style: `background:${COST_COL[u.cost]}` }, `${u.cost}`), ` ${ROLE[u.role]} · ${f.range > 1 ? `đánh xa ${f.range} ô` : "cận chiến"}`),
           h("div", { class: "tf-bar hp" }, h("i", { style: `width:${(Math.max(0, hp) / f.maxHp) * 100}%` }), h("span", null, `${fmt(hp)} / ${fmt(f.maxHp)}`)),
           h("div", { class: "tf-bar mp" }, h("i", { style: `width:${(f.mana / Math.max(1, f.maxMana)) * 100}%` }), h("span", null, `${fmt(f.mana)} / ${f.maxMana}`)),
-          h("div", { class: "chips" }, u.traits.map((t) => h("button", { class: "tf-chip", type: "button", style: `--c:${TRAITS[t].color}`, onclick: () => openTrait(t) }, `${TRAITS[t].icon} ${TRAITS[t].name}`))))),
+          h("div", { class: "chips" }, u.traits.map((t) => h("button", { class: "tf-chip", type: "button", style: `--c:${TRAITS[t].color}`, onclick: () => openTrait(t) }, traitGlyph(t), ` ${TRAITS[t].name}`))))),
       h("div", { class: "tf-stats" },
         stat("Sát thương", fmt(f.ad), plus(f.ad, base.ad)), stat("Sức mạnh phép", fmt(f.ap), plus(f.ap, base.ap)),
         stat("Giáp", fmt(f.armor), plus(f.armor, base.armor)), stat("Kháng phép", fmt(f.mr), plus(f.mr, base.mr)),
         stat("Tốc đánh", as.toFixed(2), plus(as, base.as)), stat("Chí mạng", `${Math.round(f.crit * 100)}%`, plus(f.crit, base.crit, true))),
       h("div", { class: "tf-spell" },
-        h("div", { class: "hd" }, h("span", { class: "ic" }, u.spell.icon), h("b", null, u.spell.name),
+        h("div", { class: "hd" }, h("span", { class: "ic" }, spellGlyph(u.spell)), h("b", null, u.spell.name),
           h("span", { class: `tag ${u.spell.trueDmg ? "t" : u.spell.physical ? "p" : "m"}` }, u.spell.trueDmg ? "Chuẩn" : u.spell.physical ? "Vật lý" : "Phép"),
-          u.spell.passive ? h("span", { class: "tag" }, "Nội tại") : h("span", { class: "tag mana" }, `💧 ${u.stats.startMana}/${u.stats.mana}`)),
+          u.spell.passive ? h("span", { class: "tag" }, "Nội tại") : h("span", { class: "tag mana" }, icon("drop"), ` ${u.stats.startMana}/${u.stats.mana}`)),
         h("p", null, spellText(u.spell.desc, star))),
       o.bonus && Object.keys(o.bonus).length ? h("div", { class: "tf-bonus" }, "Đã tích luỹ cả ván: ", Object.entries(o.bonus).map(([k, v]) => k === "ap" ? `+${Math.round(v)} sức mạnh phép` : k === "ad" ? `+${Math.round(v * 100)}% sát thương` : k === "hp" ? `+${Math.round(v * 100)}% máu tối đa` : k === "as" ? `+${Math.round(v * 100)}% tốc đánh` : `+${v} ${k}`).join(", ")) : null,
       h("p", { class: "lore" }, u.lore),
@@ -154,7 +157,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   /** Bảng tướng ở mép trái (như TFT điện thoại). */
   function openSide(content: HTMLElement) {
     closeSide?.();
-    const panel = h("div", { class: "tf-side" }, content, h("button", { class: "tf-x", type: "button", onclick: () => close() }, "✕"));
+    const panel = h("div", { class: "tf-side" }, content, h("button", { class: "tf-x", type: "button", onclick: () => close() }, icon("close")));
     ui.append(panel);
     const close = () => { panel.remove(); if (closeSide === close) closeSide = null; view.selected = -1; };
     closeSide = close;
@@ -164,7 +167,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const t = TRAITS[id];
     const us = arenaUnits().filter((u) => u.traits.includes(id)).sort((a, b) => a.cost - b.cost);
     popup(ui, h("div", { class: "tf-tcard" },
-      h("h3", { style: `color:${t.color}` }, `${t.icon} ${t.name}`, h("small", null, t.group === "origin" ? " · Tộc" : " · Hệ")),
+      h("h3", { style: `color:${t.color}` }, traitGlyph(t.id), ` ${t.name}`, h("small", null, t.group === "origin" ? " · Tộc" : " · Hệ")),
       h("p", null, traitDesc(t)),
       h("div", { class: "brk" }, t.breaks.map((b, i) => h("span", { class: TIER_CLS[Math.min(4, i + 1)] }, `(${b}) ${t.vals[i] < 1 ? Math.round(t.vals[i] * 1000) / 10 + "%" : t.vals[i]}`))),
       h("div", { class: "mem" }, us.map((u) => h("div", { class: `c${u.cost}` }, h("img", { src: view.portrait(u.id), alt: "" }), h("span", null, u.name))))));
@@ -200,7 +203,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     ui.replaceChildren(h("div", { class: "g-lobby" },
       h("div", { class: "g-topbar" },
         h("button", { class: "g-back", type: "button", title: "Về menu chọn game", onclick: () => { leaveLobby(); hooks.leave(); } }, icon("back")),
-        h("div", { class: "g-me" }, h("span", { class: "av" }, rankIcon(r.step)), h("div", null, h("b", null, session.username), h("small", null, rankName(r.step)))),
+        h("div", { class: "g-me" }, h("span", { class: "av" }, rankEmblem(r.step, 58)), h("div", null, h("b", null, session.username), h("small", null, rankName(r.step)))),
         h("div", { class: "g-logo g-sh" }, h("small", null, "Tactics"), h("b", null, "Fantasy")),
         h("div", { class: "g-gems", title: "Ngọc: thắng trận để nhận, dùng mua sân đấu" }, icon("gem"), h("b", null, String(save.gems)))),
       h("div", { class: "g-menu" },
@@ -240,22 +243,22 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         : h("button", { class: "tf-btn gold", type: "button", disabled: save.gems < price, onclick: async () => {
           if (!(await confirmBox("Mua sân", `Mua ${pick.name} với giá ${price} Ngọc?`, "Mua"))) return;
           save.gems -= price; save.arenas.push(pick.id); save.arena = pick.id; storeSave(session, save); sfx("victory"); toast(`Đã mua ${pick.name}`); render();
-        } }, save.gems < price ? `Thiếu ${price - save.gems} 💎` : `Mua 💎 ${price}`);
+        } }, save.gems < price ? [`Thiếu ${price - save.gems} `, icon("gem")] : ["Mua ", icon("gem"), ` ${price}`]);
       panel.replaceChildren(
         h("div", { class: "head" },
           h("button", { class: "tf-icon-btn", type: "button", title: "Về sảnh", onclick: back }, "←"),
           h("b", null, "Sân đấu"),
-          h("span", { class: "tf-gems" }, "💎 ", h("b", null, String(save.gems)))),
+          h("span", { class: "tf-gems" }, icon("gem"), " ", h("b", null, String(save.gems)))),
         h("div", { class: "info" },
-          h("div", null, h("span", { class: `tier t${pick.tier}` }, TIER_NAME[pick.tier]), h("b", null, ` ${pick.icon} ${pick.name}`), h("p", null, pick.desc)),
+          h("div", null, h("span", { class: `tier t${pick.tier}` }, TIER_NAME[pick.tier]), h("b", null, ` ${pick.name}`), h("p", null, pick.desc)),
           act),
-        h("div", { class: "tf-tabs" }, ([0, 1, 2, 3, 4, 5] as (ArenaTier | 0)[]).map((t) => h("button", { class: tier === t ? "on" : "", type: "button", onclick: () => { tier = t; render(); } }, t ? `${TIER_NAME[t as ArenaTier]} · ${arenaPrice({ ...pick, id: "", tier: t as ArenaTier })}💎` : `Tất cả (${save.arenas.length}/${ARENAS.length})`))),
+        h("div", { class: "tf-tabs" }, ([0, 1, 2, 3, 4, 5] as (ArenaTier | 0)[]).map((t) => h("button", { class: tier === t ? "on" : "", type: "button", onclick: () => { tier = t; render(); } }, t ? [`${TIER_NAME[t as ArenaTier]} · ${arenaPrice({ ...pick, id: "", tier: t as ArenaTier })} `, icon("gem")] : `Tất cả (${save.arenas.length}/${ARENAS.length})`))),
         h("div", { class: "alist" }, list.map((a) => h("button", {
           class: `tf-acard t${a.tier} ${a.id === pick.id ? "on" : ""} ${owned(a) ? "own" : ""}`, type: "button",
           style: `--s0:${a.sky[0]};--s1:${a.sky[1]};--g:${a.grass[2]};--b:${a.board.pal[0]};--i:${a.board.inlay}`,
           onclick: () => { pick = a; render(); },
-        }, h("span", { class: "sw" }, h("i"), h("span", null, a.icon)), h("b", null, a.name),
-          h("small", null, save.arena === a.id ? "Đang dùng" : owned(a) ? "Đã có" : `💎 ${arenaPrice(a)}`)))));
+        }, h("span", { class: "sw" }, h("i")), h("b", null, a.name),
+          h("small", null, save.arena === a.id ? "Đang dùng" : owned(a) ? "Đã có" : [icon("gem"), ` ${arenaPrice(a)}`])))));
       panel.querySelector(".alist .on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
       // máy quay đóng khung sân vào phần trống phía trên khung cửa hàng
       requestAnimationFrame(() => { view.insets = { top: 0, bottom: Math.max(0, panel.getBoundingClientRect().height - 40) }; fit(); });
@@ -272,7 +275,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       body.replaceChildren(
         h("div", { class: "tf-tabs" }, [0, 1, 2, 3, 4, 5].map((c) => h("button", { class: cost === c ? "on" : "", type: "button", onclick: () => { cost = c; render(); } }, c ? `${c} vàng` : "Tất cả"))),
         h("div", { class: "tf-grid" }, list.map((u) => h("button", { class: `tf-cell c${u.cost}`, type: "button", onclick: () => popup(ui, unitCard(u.id), "wide") },
-          h("img", { src: view.portrait(u.id), alt: "" }), h("b", null, u.name), h("small", null, u.traits.map((t) => TRAITS[t].icon).join(" "))))));
+          h("img", { src: view.portrait(u.id), alt: "" }), h("b", null, u.name), h("small", { class: "trg" }, u.traits.map((t) => traitGlyph(t)))))));
     };
     render();
     popup(ui, h("div", null, h("h3", null, "Bộ sưu tập tướng (60)"), body), "wide");
@@ -280,7 +283,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   function openTraits() {
     popup(ui, h("div", null, h("h3", null, "Tộc hệ"),
       h("div", { class: "tf-tlist" }, Object.values(TRAITS).map((t) => h("button", { class: "tf-trow", type: "button", style: `--c:${t.color}`, onclick: () => openTrait(t.id) },
-        h("span", { class: "hex" }, t.icon), h("div", null, h("b", null, t.name), h("small", null, ` ${t.group === "origin" ? "Tộc" : "Hệ"} · ${t.breaks.join(" / ")}`), h("p", null, traitDesc(t))))))), "wide");
+        h("span", { class: "hex" }, traitGlyph(t.id)), h("div", null, h("b", null, t.name), h("small", null, ` ${t.group === "origin" ? "Tộc" : "Hệ"} · ${t.breaks.join(" / ")}`), h("p", null, traitDesc(t))))))), "wide");
   }
   /** Bảng ghép đồ kiểu TFT: hàng × cột là mảnh, ô giữa là món ghép được. */
   function openItems() {
@@ -301,14 +304,14 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   function openAugments() {
     popup(ui, h("div", null, h("h3", null, `Lõi (${AUGMENTS.length})`), h("p", { class: "muted" }, "Chọn 1 trong 3 Lõi ở vòng 2-1, 3-2 và 4-2. Mỗi lựa chọn được đổi 1 lần."),
       [1, 2, 3].map((tier) => h("div", null, h("h4", { class: `tier t${tier}` }, ["", "Bạc", "Vàng", "Lăng Kính"][tier]),
-        h("div", { class: "tf-auglist" }, AUGMENTS.filter((a) => a.tier === tier).map((a) => h("div", { class: `tf-aug-mini t${tier}` }, h("span", null, a.icon), h("div", null, h("b", null, a.name), h("p", null, a.desc)))))))), "wide");
+        h("div", { class: "tf-auglist" }, AUGMENTS.filter((a) => a.tier === tier).map((a) => h("div", { class: `tf-aug-mini t${tier}` }, h("span", { class: "agl" }, augGlyph(a)), h("div", null, h("b", null, a.name), h("p", null, a.desc)))))))), "wide");
   }
   function openRules() {
     popup(ui, h("div", { class: "tf-rules" }, h("h3", null, "Cách chơi"), ...[
       "8 người chơi (bạn và 7 máy) dùng chung một bể tướng: mua tướng, xếp đội hình rồi để tướng tự đánh. Thua thì mất máu; người trụ lại cuối cùng thắng.",
-      "Mỗi giai đoạn gồm các vòng ⚔️ Giao Đấu, 👾 Đánh Quái (rơi trang bị, vàng) và 🎠 Chợ Tướng (máu thấp chọn trước). Vòng 2-1, 3-2, 4-2 chọn một Lõi.",
+      "Mỗi giai đoạn gồm các vòng Giao Đấu, Đánh Quái (rơi trang bị, vàng) và Chợ Tướng (máu thấp chọn trước). Vòng 2-1, 3-2, 4-2 chọn một Lõi.",
       "Thu nhập mỗi vòng: 5 vàng + lãi (1 vàng mỗi 10 vàng đang giữ, tối đa 5) + thưởng chuỗi thắng / thua. Làm mới cửa hàng 2 vàng, mua 4 kinh nghiệm 4 vàng.",
-      "Ba tướng giống nhau cùng sao ghép thành một tướng sao cao hơn. Tướng đắt có chiêu mạnh hơn; tướng 4–5 vàng ★3 cực mạnh.",
+      "Ba tướng giống nhau cùng sao ghép thành một tướng sao cao hơn. Tướng đắt có chiêu mạnh hơn; tướng 4–5 vàng 3 sao cực mạnh.",
       "Hai mảnh trang bị ghép thành một món. Kéo trang bị vào tướng, hoặc kéo mảnh vào mảnh khác để ghép trước. Mỗi tướng mang tối đa 3 món.",
       "Đủ số tướng khác nhau cùng tộc / hệ thì kích hoạt sức mạnh (xem dải bên trái). Kéo tướng vào cửa hàng để bán.",
     ].map((t) => h("p", null, t))), "wide");
@@ -354,7 +357,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     ui.replaceChildren(h("div", { class: "g-end" },
       h("div", { class: "list" }, s.standings.map((p) => h("div", { class: `r p${p.place} ${p.cpu ? "" : "me"}` },
         h("span", { class: "pl" }, h("b", null, nth(p.place))),
-        h("span", { class: "av" }, h("span", null, p.icon)),
+        h("span", { class: "av" }, avatarImg(p)),
         h("span", { class: "nm" }, p.name),
         h("span", { class: "team" }, Array.from({ length: 10 }, (_, i) => {
           const u = (boards.get(p.id) ?? [])[i];
@@ -363,7 +366,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       h("div", { class: "side" },
         h("div", { class: "big" }, `HẠNG ${s.place}`),
         h("div", { class: "msg" }, s.place === 1 ? "Vô địch!" : s.place <= 4 ? "Lọt top 4" : "Lần sau sẽ tốt hơn"),
-        h("div", { class: "rk" }, rankIcon(change.after.step), " ", rankName(change.after.step), h("span", { class: change.delta >= 0 ? "good" : "bad" }, ` ${change.delta >= 0 ? "+" : ""}${change.delta}`)),
+        h("div", { class: "rk" }, rankEmblem(change.after.step, 34), " ", rankName(change.after.step), h("span", { class: change.delta >= 0 ? "good" : "bad" }, ` ${change.delta >= 0 ? "+" : ""}${change.delta}`)),
         change.promoted ? h("div", { class: "good" }, "Thăng hạng!") : change.demoted ? h("div", { class: "bad" }, "Rớt hạng") : null,
         h("div", { class: "gm" }, icon("gem"), ` +${gemsWon} Ngọc`),
         h("div", { class: "stats" }, ([["Trụ tới vòng", s.rounds], ["Thắng / thua", `${st.wins} / ${st.losses}`], ["Sát thương lên người chơi", st.dealt], ["Vàng kiếm được", st.goldEarned]] as [string, string | number][]).map(([k, v]) => h("div", null, h("span", null, k), h("b", null, String(v)))))),
@@ -571,7 +574,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         const was = prevTier.get(r.id) ?? -1;
         prevTier.set(r.id, r.tier);
         return h("button", { class: `g-trait g-sh ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""} ${r.tier > was ? "pop" : ""}`, type: "button", onclick: () => openTrait(r.id) },
-          h("span", { class: "hx" }, h("span", null, t.icon)),
+          h("span", { class: "hx" }, h("span", null, traitGlyph(r.id))),
           h("span", { class: "t" }, h("b", null, t.name), h("span", null, String(r.n), h("i", null, ` / ${next}`))));
       }));
     }
@@ -585,7 +588,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         prevHp.set(p.id, p.hp);
         return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""}`, title: p.cpu ? `${p.name} · độ khó ${p.diff ?? "?"} / 100` : p.name },
           h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
-          h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)),
+          h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, avatarImg(p))),
           lost > 0 ? h("span", { class: "dmgf" }, `−${lost}`) : null);
       }));
     }
@@ -611,7 +614,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         const card = h("button", { class: `g-card c${u.cost} ${up ? "up" : ""} ${p.gold < u.cost ? "poor" : ""}`, type: "button", disabled: !planning },
           h("img", { class: "art", src: view.portrait(id, true), alt: "", draggable: false }),
           h("i", { class: "fade" }),
-          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", null, h("span", null, TRAITS[t].icon)), TRAITS[t].name))),
+          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", null, traitGlyph(t)), TRAITS[t].name))),
           h("div", { class: "foot" }, h("b", null, u.name), h("span", null, icon("coin"), String(u.cost))),
           up ? h("div", { class: "up", style: `color:${STAR_COL[up]}` }, Array.from({ length: up }, () => icon("star"))) : null);
         card.addEventListener("click", () => {
@@ -838,7 +841,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       refresh();
       setTimeout(setInsets, 0);
       const opp = m.players[f.b];
-      showBanner(f.pve ? "Đánh quái!" : `Giao đấu: ${opp.icon} ${opp.name}${f.ghost ? " (bóng)" : ""}`, "");
+      showBanner(f.pve ? "Đánh quái!" : `Giao đấu: ${opp.name}${f.ghost ? " (bóng)" : ""}`, "");
     }
     function endFight() {
       if (!alive || !battle) return;
@@ -894,7 +897,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
               const used = p.augmentRerolled?.[slot];
               return h("div", { class: "slot" },
                 h("button", { class: `g-aug t${a.tier}`, type: "button", onclick: () => { M.pickAugment(m, p, id); sfx("good"); augHidden = false; overlay.replaceChildren(); afterChange(); } },
-                  h("span", { class: "gem" }, h("span", null, a.icon)),
+                  h("span", { class: "gem" }, h("span", null, augGlyph(a))),
                   h("b", null, a.name),
                   h("i", { class: "sep" }),
                   h("p", null, a.desc)),
@@ -931,7 +934,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         h("div", { class: "order" }, order.map((pid, i) => {
           const pl = m.players[pid];
           const st = i < done ? "done" : i === done ? "now" : "";
-          return h("span", { class: `who ${st} ${pid === 0 ? "me" : ""}`, title: pl.name }, h("span", { class: "av" }, h("span", null, pl.icon)), h("small", null, pid === 0 ? "Bạn" : String(Math.max(0, pl.hp))));
+          return h("span", { class: `who ${st} ${pid === 0 ? "me" : ""}`, title: pl.name }, h("span", { class: "av" }, h("span", null, avatarImg(pl))), h("small", null, pid === 0 ? "Bạn" : String(Math.max(0, pl.hp))));
         })),
         h("div", { class: "tip g-sh" }, carouselQueue.length ? `${m.players[carouselAheadIds[done]]?.name ?? ""} đang chọn… (máu thấp chọn trước)` : "Tới lượt bạn: chạm vào một tướng để lấy tướng và trang bị đi kèm")));
     }

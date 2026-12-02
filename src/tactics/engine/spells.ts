@@ -858,7 +858,7 @@ export function describe(sp: SpellDef, base: number, mults: number[] = [1]): str
   };
   const parts = say(own);
   const tw = sp.twist ? TWIST[sp.twist] : undefined;
-  const twText = tw ? ` ✦ Biến số ${tw.icon} ${tw.name}: ${tw.desc ?? say(sp.fx.slice(own.length)).join(". ")}.` : "";
+  const twText = tw ? ` Biến số ${tw.name}: ${tw.desc ?? say(sp.fx.slice(own.length)).join(". ")}.` : "";
   const head = sp.passive ? `Nội tại (không cần năng lượng) — ${TRIGGER_TEXT(sp.passive)}: ` : "";
   return head + parts.join(". ") + "." + (sp.ult ? " (Tối thượng)" : "") + twText;
 }
