@@ -158,21 +158,105 @@ function drawEmblem(g: CanvasRenderingContext2D, cx: number, cy: number, R: numb
 }
 
 /** Mặt bàn cờ: lát nền + viền khảm + vạch đôi giữa + hoa văn, tối nhẹ về mép. */
+// ---------------------------------------------------------------- nhiễu (value noise + fbm) cho mặt sân tự nhiên
+const hash2 = (x: number, y: number, s0: number) => { let h = (x * 374761393 + y * 668265263 + s0 * 1442695041) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function vnoise(x: number, y: number, s0: number) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi, s0), b = hash2(xi + 1, yi, s0), c = hash2(xi, yi + 1, s0), d = hash2(xi + 1, yi + 1, s0);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x: number, y: number, s0: number, oct = 4) => { let v = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { v += a * vnoise(x * f, y * f, s0 + i * 17); f *= 2; a *= 0.5; } return v / (1 - Math.pow(0.5, oct)); };
+const rgb = (hex: string) => { const c = new THREE.Color(hex); return [c.r * 255, c.g * 255, c.b * 255]; };
+const mix3 = (a: number[], b: number[], k: number) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/**
+ * Mặt bàn cờ kiểu sân TFT: đá phiến hình tự nhiên (ô Voronoi) mòn vẹt, đất / cỏ của sân lấn vào mép và
+ * len giữa các phiến, rêu trong khe, vết nứt, sỏi; sáng tối loang theo nhiễu lớn và theo hướng nắng (trên-trái),
+ * tối dần ra mép. Sân lát ván / gạch men / bàn cờ đá giữ kiểu lát nhưng cũng được làm cũ + loang màu.
+ * Vẽ theo điểm ảnh (32 px / đv), lượng tử 4 sắc độ + chấm loang (dither) cho chất pixel art.
+ */
 function boardTex(wU: number, dU: number, t: ArenaTheme): THREE.CanvasTexture {
   const P = 32, W = Math.round(wU * P), H = Math.round(dU * P);
   const [c, g] = canvas(W, H);
   const b = t.board;
   seed = 41;
-  paveBoard(g, W, H, b.cut, b);
-  const band = 10;
+  const organic = b.cut === "slab" || b.cut === "cobble" || b.cut === "brick";
+  if (!organic) paveBoard(g, W, H, b.cut, b);
+  const base = organic ? null : g.getImageData(0, 0, W, H);
+  const img = g.createImageData(W, H), D = img.data;
+  const stone = b.pal.map(rgb), grout = mix3(rgb(b.grout), rgb(b.pal[2]), 0.55), hi = rgb(b.hi);
+  const soil = [rgb(t.grass[1]), rgb(t.grass[2]), rgb(t.grass[3])];
+  const moss = mix3(rgb(t.grass[2]), rgb(b.pal[2]), 0.25), dark = mix3(rgb(shade(b.grout, 0.7)), rgb(b.pal[2]), 0.35);
+  // ô Voronoi: tâm phiến đá lệch ngẫu nhiên trên lưới ~1,7 đv
+  const CELL = P * 2.4, gx = Math.ceil(W / CELL) + 2, gy = Math.ceil(H / CELL) + 2, S0 = 7;
+  const cx = (i: number, j: number) => (i + 0.15 + hash2(i, j, S0) * 0.7) * CELL - CELL, cy = (i: number, j: number) => (j + 0.15 + hash2(i, j, S0 + 1) * 0.7) * CELL - CELL;
+  const bay = [[0, 0], [1, 0], [0, 1], [1, 1]], th = [0.25, 0.5, 0.75];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const ux = x / P, uy = y / P;
+    // độ "hở đất": tăng ra mép bàn + nhiễu → mảng đất / cỏ lấn vào
+    const ex = Math.min(x, W - 1 - x) / P, ey = Math.min(y, H - 1 - y) / P, edge = Math.min(ex, ey);
+    const wear = fbm(ux * 0.3, uy * 0.3, 3) * 0.95 + Math.max(0, 1.8 - edge) * 0.35;
+    const big = fbm(ux * 0.18, uy * 0.18, 11);            // loang sáng tối lớn
+    const sun = 0.08 * (1 - (x / W) * 0.6 - (y / H) * 0.4); // nắng trên-trái
+    let col: number[];
+    let tone = 0.52 + (big - 0.5) * 0.4 + sun;
+    if (organic) {
+      // khoảng cách tới tâm gần nhất và nhì → khe giữa phiến
+      const ci = Math.floor((x + CELL) / CELL), cj = Math.floor((y + CELL) / CELL);
+      let d1 = 1e9, d2 = 1e9, bi = 0, bj = 0;
+      for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+        if (i < 0 || j < 0 || i >= gx || j >= gy) continue;
+        const dx = x - cx(i, j), dy = y - cy(i, j), d = dx * dx + dy * dy;
+        if (d < d1) { d2 = d1; d1 = d; bi = i; bj = j; } else if (d < d2) d2 = d;
+      }
+      const gap = Math.sqrt(d2) - Math.sqrt(d1);
+      const stoneTone = hash2(bi, bj, 3);
+      const crack = Math.abs(fbm(ux * 2.2 + bi, uy * 2.2 + bj, 21, 3) - 0.5) < 0.018 && hash2(bi, bj, 9) < 0.4;
+      const holeK = wear > 0.74 + hash2(bi, bj, 5) * 0.14;  // phiến vỡ mất → lộ đất
+      if (holeK) {
+        const sv = fbm(ux * 1.4, uy * 1.4, 33);
+        col = sv > 0.55 ? soil[0] : sv > 0.42 ? soil[1] : soil[2];
+        if (hash2(x, y, 77) < 0.012) col = rgb(t.speck[Math.floor(hash2(x, y, 78) * t.speck.length)]);
+        else if (hash2(x >> 1, y, 79) < 0.18) col = mix3(col, rgb(t.grass[0]), 0.5); // ngọn cỏ sáng
+      } else if (gap < 1.6) {
+        col = wear > 0.5 && hash2(x >> 1, y >> 1, 13) < 0.7 ? moss : grout;
+        tone -= 0.06;
+      } else {
+        col = mix3(stone[1], stone[Math.min(3, Math.floor(stoneTone * 4))], 0.55);
+        // vân đá mịn trong lòng phiến
+        col = mix3(col, stone[0], Math.max(0, fbm(ux * 1.3 + bi, uy * 1.3 + bj, 61, 3) - 0.62) * 1.2);
+        // mép phiến: cạnh trên-trái sáng, dưới-phải tối (khối nổi)
+        if (gap < 3) { const dx = x - cx(bi, bj), dy = y - cy(bi, bj); if (dx + dy < 0) col = mix3(col, hi, 0.4); else tone -= 0.08; }
+        if (crack) { col = mix3(col, dark, 0.7); }
+        else if (hash2(x, y, 41) < 0.0012) col = dark;             // lỗ rỗ
+        else if (wear > 0.62 && fbm(ux * 3, uy * 3, 43, 2) < (wear - 0.62) * 1.6) col = moss; // rêu bám thành mảng
+      }
+    } else {
+      const k = (y * W + x) * 4;
+      col = [base!.data[k], base!.data[k + 1], base!.data[k + 2]];
+      if (wear > 0.9 && fbm(ux * 1.2, uy * 1.2, 55) > 0.55) col = mix3(col, soil[1], 0.75); // mòn lộ đất ở mép
+      else if (wear > 0.7 && hash2(x, y, 47) < (wear - 0.7) * 0.25) col = moss;
+    }
+    // tối dần ra mép (bóng của gờ) + lượng tử hoá sắc độ có chấm loang
+    tone -= Math.max(0, 1 - edge / 0.9) * 0.22;
+    const dz = bay[(y & 1) * 2 + (x & 1)][0] * 0.5 + bay[(y & 1) * 2 + (x & 1)][1] * 0.25;
+    const q = th.filter((v) => tone + (dz - 0.375) * 0.18 > v).length; // 0..3
+    const mul = [0.8, 0.9, 1.0, 1.07][q];
+    const k = (y * W + x) * 4;
+    D[k] = Math.min(255, col[0] * mul); D[k + 1] = Math.min(255, col[1] * mul); D[k + 2] = Math.min(255, col[2] * mul); D[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  // viền khảm mảnh quanh bàn (giữ dấu hiệu khu vực 2 nửa sân như TFT, nhưng nhẹ)
+  const band = 6;
+  g.globalAlpha = 0.85;
   g.fillStyle = b.band; g.fillRect(0, 0, W, band); g.fillRect(0, H - band, W, band); g.fillRect(0, 0, band, H); g.fillRect(W - band, 0, band, H);
-  g.fillStyle = b.inlay; g.fillRect(band, band, W - 2 * band, 2); g.fillRect(band, H - band - 2, W - 2 * band, 2); g.fillRect(band, band, 2, H - 2 * band); g.fillRect(W - band - 2, band, 2, H - 2 * band);
-  for (let x = band + 12; x < W - band; x += 24) { g.fillStyle = shade(b.inlay, 0.85); g.fillRect(x, 3, 4, 4); g.fillRect(x, H - 7, 4, 4); }
-  g.fillStyle = b.line; g.fillRect(band, H / 2 - 4, W - 2 * band, 2); g.fillRect(band, H / 2 + 2, W - 2 * band, 2);
+  g.fillStyle = b.inlay; g.fillRect(band, band, W - 2 * band, 1); g.fillRect(band, H - band - 1, W - 2 * band, 1); g.fillRect(band, band, 1, H - 2 * band); g.fillRect(W - band - 1, band, 1, H - 2 * band);
+  g.globalAlpha = 0.35;
+  g.fillStyle = b.line; g.fillRect(band, H / 2 - 1, W - 2 * band, 2);
+  g.globalAlpha = 0.55;
   drawEmblem(g, W / 2, H / 2, P * 2.2, b.emblem, b.line, b.ink);
-  const grad = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.62);
-  grad.addColorStop(0, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(20,14,6,0.24)");
-  g.fillStyle = grad; g.fillRect(0, 0, W, H);
+  g.globalAlpha = 1;
   const tx = toTex(c);
   tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping;
   return tx;
@@ -636,6 +720,7 @@ export function buildArena(scene: THREE.Scene, o: ArenaOpts, t: ArenaTheme): Are
     add(merged(ped, std({ color: L.stone[0] }, "fluted")));
     const cm = merged(cry, std({ color: shade(L.glow, 1.2), emissive: L.glow, emissiveIntensity: 0.7 }, "crystal"));
     add(cm);
+    cm.userData.live = true;
     anim.push((tt) => { cm.position.y = Math.sin(tt * 1.6) * 0.15; });
   }
 
@@ -677,6 +762,7 @@ export function buildArena(scene: THREE.Scene, o: ArenaOpts, t: ArenaTheme): Are
       const foam = new THREE.Mesh(new THREE.RingGeometry(RI - 0.2, RI + 1.2, 48), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.5, depthWrite: false }));
       foam.rotation.x = -Math.PI / 2; foam.position.y = GY - 0.3;
       add(sea, foam);
+      foam.userData.live = true;
       anim.push((tt) => { tex.offset.set(tt * 0.01, tt * 0.015); (foam.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(tt * 1.5) * 0.15; foam.scale.setScalar(1 + Math.sin(tt * 1.5) * 0.01); });
     } else if (e.k === "clouds") {
       const ct = cloudTex(); ct.repeat.set(6, 6);
@@ -897,6 +983,10 @@ export function buildArena(scene: THREE.Scene, o: ArenaOpts, t: ArenaTheme): Are
   hover.renderOrder = 3;
   add(hover);
 
+  // tối ưu: vật tĩnh không cần tính lại ma trận mỗi khung (chỉ hạt bay / cờ / đèn / đảo bay / ô trỏ được cập nhật)
+  const live = new Set<THREE.Object3D>([hover, gridMine, gridFoe, ...flickers, ...waves]);
+  root.updateMatrixWorld(true);
+  root.traverse((o) => { if (o !== root && !live.has(o) && !o.userData.live && !(o as THREE.Points).isPoints && o.parent === root && !(o instanceof THREE.Group)) { o.matrixAutoUpdate = false; o.updateMatrix(); } });
   return {
     root, gridMine, gridFoe, hover, flickers, waves,
     tick(tt, dt, px) { for (const f of anim) f(tt, dt, px); },
