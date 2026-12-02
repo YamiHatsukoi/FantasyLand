@@ -108,8 +108,8 @@ export class TacticsView {
     this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5 && !this.mobile, alpha: false, powerPreference: "high-performance" });
     this.pixelRatio = Math.min(this.mobile ? 1.5 : 2, dpr);
     this.renderer.setPixelRatio(this.pixelRatio);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // bóng giả (blob.ts) thay shadow map: đỡ một lượt vẽ cả cảnh mỗi khung
+    this.renderer.shadowMap.enabled = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -140,12 +140,6 @@ export class TacticsView {
   setQuality(q: number) {
     this.quality = q;
     this.fx.quality = q;
-    const sun = this.scene.children.find((o) => o.userData.isSun) as THREE.DirectionalLight | undefined;
-    if (sun) {
-      const size = q >= 2 ? 2048 : 1024;
-      if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
-    }
-    this.renderer.shadowMap.enabled = q >= 1;
     const pr = q >= 2 ? this.pixelRatio : q === 1 ? Math.min(this.pixelRatio, 1.25) : Math.min(this.pixelRatio, 0.85);
     this.renderer.setPixelRatio(pr);
     this.fx.setPixelRatio(pr);
@@ -315,13 +309,43 @@ export class TacticsView {
   private pRT: THREE.WebGLRenderTarget | null = null;
   private portraits = new Map<string, string>();
   /** Ảnh chân dung (data URL) của tướng: chụp từ chính nhân vật 3D. */
-  portrait(unitId: string, full = false): string {
-    const key = `${unitId}:${full ? 1 : 0}`;
+  /** Trả ngay ảnh đã có; chưa có thì trả ảnh giữ chỗ (trong suốt, riêng từng tướng) và xếp hàng chụp dần
+   *  — điện thoại chụp liền 60 tướng (Bộ sưu tập) là đứng hình hàng chục giây. Chụp xong tự thay vào mọi <img> đang giữ chỗ. */
+  /** full: false = biểu tượng vuông (đầu), true = cả người, "bust" = nửa người trên khung ngang (thẻ cửa hàng). */
+  portrait(unitId: string, full: boolean | "bust" = false): string {
+    const key = `${unitId}:${full === "bust" ? 2 : full ? 1 : 0}`;
     const hit = this.portraits.get(key);
     if (hit) return hit;
-    const u = arenaUnit(unitId);
-    if (!u) return "";
-    const W = full ? 120 : 96, H = full ? 150 : 96;
+    if (!arenaUnit(unitId)) return "";
+    if (!this.pQueue.includes(key)) this.pQueue.push(key);
+    this.pumpPortraits();
+    return this.placeholder(key);
+  }
+  private pQueue: string[] = [];
+  private pPumping = false;
+  private placeholder(key: string) { return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" data-k="${key}"/>`)}`; }
+  private pumpPortraits() {
+    if (this.pPumping) return;
+    this.pPumping = true;
+    const step = () => {
+      const t0 = performance.now();
+      // mỗi khung chụp tới khi hết ~10 ms (ít nhất 1 con) để giao diện vẫn mượt
+      while (this.pQueue.length && (performance.now() - t0 < 10)) {
+        const key = this.pQueue.shift()!;
+        if (this.portraits.has(key)) continue;
+        const [id, f] = key.split(":");
+        const url = this.shootPortrait(id, f === "2" ? "bust" : f === "1");
+        const ph = this.placeholder(key);
+        for (const img of Array.from(document.images)) if (img.getAttribute("src") === ph) img.src = url;
+      }
+      if (this.pQueue.length) requestAnimationFrame(step); else this.pPumping = false;
+    };
+    requestAnimationFrame(step);
+  }
+  private shootPortrait(unitId: string, full: boolean | "bust"): string {
+    const key = `${unitId}:${full === "bust" ? 2 : full ? 1 : 0}`;
+    const u = arenaUnit(unitId)!;
+    const W = full === "bust" ? 168 : full ? 120 : 96, H = full === "bust" ? 128 : full ? 150 : 96;
     if (!this.pScene) {
       this.pScene = new THREE.Scene();
       this.pScene.add(new THREE.HemisphereLight("#ffffff", "#a0a0a0", 3.2));
@@ -333,7 +357,8 @@ export class TacticsView {
     const a = new Actor(this.pScene, this.pCam!, u.look, this.props);
     const ht = a.height;
     const cam = this.pCam!;
-    const cy = full ? ht * 0.5 : ht * 0.74, hh = full ? ht * 0.6 : ht * 0.34;
+    // thẻ cửa hàng: lấy từ ngực lên, đầu nằm ở 1/3 trên của khung (chừa chỗ tên ở đáy thẻ)
+    const cy = full === "bust" ? ht * 0.76 : full ? ht * 0.5 : ht * 0.74, hh = full === "bust" ? ht * 0.34 : full ? ht * 0.6 : ht * 0.34;
     cam.left = -hh * (W / H); cam.right = hh * (W / H); cam.top = hh; cam.bottom = -hh;
     cam.position.set(0, cy, 10); cam.lookAt(0, cy, 0); cam.updateProjectionMatrix();
     for (let i = 0; i < 3; i++) a.update(1 / 60, { x: 0, y: 0, z: 0, yaw: 0.35, camYaw: 0, moving: false });
@@ -634,7 +659,7 @@ export class TacticsView {
         if (s.aura.visible && Math.random() < 0.05) this.fx.rise(new THREE.Vector3(s.px, 0.1, s.pz), s.star >= 4 ? "arcane" : "light", 1, 0.5, 1.4, 0.1);
       }
       if (s.hud.style.display === "none") continue;
-      const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.62 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
+      const c = this.project(new THREE.Vector3(s.px, s.actor.height * 1.08 + 0.75 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
       const x = Math.round(c.x), y = Math.round(c.y);
       if (x !== s.lastX || y !== s.lastY) { s.lastX = x; s.lastY = y; s.hud.style.transform = `translate(${x}px, ${y}px)`; }
     }

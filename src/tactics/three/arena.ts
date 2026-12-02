@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { blobGeo, blobMat } from "./blob";
 
 export interface ArenaHandles {
   /** Lưới ô của nửa sân mình / đối thủ (đổi độ mờ khi kéo tướng). */
@@ -220,12 +221,8 @@ export function buildArena(scene: THREE.Scene, o: { hex: number; cols: number; r
   scene.add(new THREE.HemisphereLight("#e8f4ff", "#6a7a48", 1.2));
   const sun = new THREE.DirectionalLight("#fff1d8", 2.4);
   sun.position.set(-14, 26, 14); // trên-trái-trước, như hướng sáng chung của sprite
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  const sc = sun.shadow.camera;
-  sc.left = -19; sc.right = 19; sc.top = 19; sc.bottom = -19; sc.near = 1; sc.far = 80;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.02;
+  // không đổ bóng thật (tối ưu điện thoại): nhân vật, cây dùng bóng giả (blob.ts)
+  sun.castShadow = false;
   scene.add(sun, sun.target);
   sun.userData.isSun = true;
   // nền cỏ rộng
@@ -305,14 +302,18 @@ export function buildArena(scene: THREE.Scene, o: { hex: number; cols: number; r
   byKind.forEach((geos, k) => { if (geos.length) scene.add(merged(geos, new THREE.MeshLambertMaterial({ map: flowerTex(k), alphaTest: 0.5, side: THREE.DoubleSide }), false)); });
   // cây HD-2D thành vòng quanh sân, chừa phía camera
   const kinds = ["oak", "oak", "autumn", "pine"];
+  const treeBlobs: THREE.BufferGeometry[] = [];
   seed = 11;
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * Math.PI * 2 + rnd() * 0.12, r = R + 4 + rnd() * 9;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (z > R * 0.35 && Math.abs(x) < R * 1.25) continue;
-    o.forest.add({ type: kinds[Math.floor(rnd() * kinds.length)], x, y: -0.62, z, seed: i * 31 + 7, scale: 1.4 + rnd() * 0.6 });
+    const sc = 1.4 + rnd() * 0.6;
+    o.forest.add({ type: kinds[Math.floor(rnd() * kinds.length)], x, y: -0.62, z, seed: i * 31 + 7, scale: sc });
+    treeBlobs.push(blobGeo(1.5 * sc, x, -0.6, z));
   }
   o.forest.build();
+  if (treeBlobs.length) { const tb = new THREE.Mesh(mergeGeometries(treeBlobs), blobMat(0.45)); tb.renderOrder = 1; scene.add(tb); }
   // lưới lục giác (ẩn) + ô đang trỏ
   const [gridMine, gridFoe] = hexGrid(o.pos, o.cols, o.rows, o.half, o.hex);
   scene.add(gridMine, gridFoe);

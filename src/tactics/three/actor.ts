@@ -7,6 +7,7 @@
  * Actor là lớp bọc chung: view chỉ cần đặt vị trí / hướng và gọi attack(), cast(), hurt(), die()…
  */
 import * as THREE from "three";
+import { blobGeo, blobMat } from "./blob";
 import "../hd2d/chargen.js";
 import "../hd2d/anims.js";
 import "../hd2d/charrig.js";
@@ -57,7 +58,7 @@ const BEAST: Record<BeastKind, { run: string[]; idle: string; atk: string[]; ste
 };
 
 /** Nhân vật to hơn người thật một chút cho vừa ô lục giác. */
-export const UNIT_SCALE = 1.62;
+export const UNIT_SCALE = 1.12;
 /** Ngả nhân vật về phía camera (rad): camera TFT nhìn chếch từ trên cao, đứng thẳng thì sprite trông bẹt. */
 export const LEAN = 0.4;
 
@@ -123,15 +124,18 @@ export class Actor {
   private scale = 1;
   readonly group = new THREE.Group(); // gốc dùng cho bóng tròn / hiệu ứng bám theo
   private lastPos = new THREE.Vector3();
+  private blob: THREE.Mesh;
 
   constructor(private scene: THREE.Scene, camera: THREE.Camera, look: Look, props: Any) {
     const bk = BEAST_OF[look.body];
     scene.add(this.group);
+    // bóng giả dưới chân (không dùng shadow map)
+    this.blob = new THREE.Mesh(blobGeo(0.42), blobMat());
+    this.group.add(this.blob);
     if (bk) {
       this.beast = BEAST[bk];
       const pal: Record<string, string[]> = { slime: ramp(look.skin ?? look.cloth), hair: ramp(look.cloth2), gem: ramp(look.glow ?? "#ffd27a") };
       this.quad = props.quad(this.beast.idle, { colors: pal });
-      this.quad.mesh.castShadow = true;
       scene.add(this.quad.mesh);
       this.scale = UNIT_SCALE * (look.scale ?? 1) * (bk === "golem" ? (look.body === "turret" ? 0.55 : look.body === "robot" ? 0.7 : 0.75) : bk === "phoenix" ? 1.2 : 1);
       this.height = this.beast.h * this.scale;
@@ -165,6 +169,9 @@ export class Actor {
     this.walk += pos.distanceTo(this.lastPos);
     this.lastPos.copy(pos);
     this.group.position.copy(pos);
+    // bóng to theo cỡ tướng, nhạt dần rồi tắt khi gục
+    this.blob.scale.setScalar(this.scale * this.starK * (this.beast?.fly ? 0.7 : 1) / 1.12);
+    this.blob.visible = !this.dead || this.deadT < 0.9;
     if (this.quad) {
       const B = this.beast!;
       let name: string;
@@ -184,11 +191,12 @@ export class Actor {
     }
     const r = this.ro!;
     const aim = r.cls === "bow" && this.aimT > 0 ? { dir: new THREE.Vector3(Math.sin(s.yaw), -0.05, Math.cos(s.yaw)), draw: Math.min(1, (0.5 - this.aimT) / 0.35) } : null;
+    // đặt cỡ TRƯỚC khi cập nhật: rig đọc cỡ gốc để phóng các mảnh sprite theo xương
+    this.rig.root.scale.setScalar(this.scale * this.starK);
     this.rig.update(dt, {
       position: pos, yaw: s.yaw, camYaw: s.camYaw, moving: s.moving && !this.dead && !this.stunned, run: s.moving, speed: s.moving ? 3.4 : 0,
       lean: this.dead ? 0 : LEAN, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
     });
-    this.rig.root.scale.setScalar(this.scale * this.starK);
     if (this.dead) { this.deadT += dt; if (this.deadT > 1.1) this.setFade(Math.max(0, 1 - (this.deadT - 1.1) * 1.4)); }
   }
   private deadT = 0;
@@ -248,6 +256,7 @@ export class Actor {
     else if (this.quad?.material.userData.fade) this.quad.material.userData.fade.value = a;
   }
   setVisible(v: boolean) {
+    this.group.visible = v;
     if (this.rig) this.rig.setVisible(v);
     if (this.quad) this.quad.mesh.visible = v;
   }
@@ -259,6 +268,7 @@ export class Actor {
   }
   dispose() {
     this.scene.remove(this.group);
+    this.blob.geometry.dispose();
     if (this.quad) { this.scene.remove(this.quad.mesh); this.quad.material.dispose(); }
     if (this.rig) { this.rig.setVisible(false); this.scene.remove(this.rig.root); this.rig.dispose?.(); }
   }

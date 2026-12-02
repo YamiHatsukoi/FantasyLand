@@ -1,4 +1,4 @@
-// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi: thêm api.dispose() và tham số update({ lean }) (ngả nhân vật về phía camera) cho Tactics Fantasy.
+// Chép từ 100-Dungeons/hd2d/charrig.js (2026-12-02). Thay đổi: thêm api.dispose(), tham số update({ lean }) và mảnh sprite phóng theo root.scale (ngả nhân vật về phía camera) cho Tactics Fantasy.
 // =====================================================================
 //  charrig.js — bộ xương 3D + mảnh sprite billboard (kiểu EthrA)
 //
@@ -515,6 +515,8 @@
       root.position.copy(s.position);
       root.rotation.y = s.yaw + A.yawOff;
       root.updateMatrixWorld(true);
+      // (Tactics Fantasy) root bị phóng to → mảnh sprite (nằm thẳng trong scene) phải to theo, lưới pixel giãn theo
+      const SC = root.scale.x, PS = PPU / SC;
       camera.getWorldPosition(_cam);
       const camYaw = s.camYaw;
       _R.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
@@ -534,7 +536,7 @@
         // khớp chiếu lên mặt phẳng camera, khớp lưới pixel
         p.pivotObj.getWorldPosition(_p);
         _d.subVectors(_p, _rp);
-        const sx = Math.round(_d.dot(_R) * PPU) / PPU, sy = Math.round(_d.y * PPU) / PPU;
+        const sx = Math.round(_d.dot(_R) * PS) / PS, sy = Math.round(_d.y * PS) / PS;
         _ps.copy(_rp).addScaledVector(_R, sx).addScaledVector(_C, _d.dot(_C));
         _ps.y += sy;
         // độ lệch chiều sâu: đẩy dọc tia nhìn → hình chiếu không đổi
@@ -543,13 +545,13 @@
         // đeo lưng: đảo dấu → nhìn từ trước thì nằm SAU thân, nhìn từ sau thì nổi lên trước lưng
         const cr = Math.cos(rel), bias = p.sheathed ? -(p.biasFront + (p.endObj ? 0.1 : 0.2)) * cr : p.bias + p.biasFront * (p.signed ? cr : Math.abs(cr));
         _v.subVectors(_cam, _ps).normalize();
-        p.mesh.position.copy(_ps).addScaledVector(_v, bias);
+        p.mesh.position.copy(_ps).addScaledVector(_v, bias * SC);
         // TÓC SAU LƯNG khi nằm (người dùng chốt 2026-10-15): cổ nằm ngang → mảng tóc dài văng ra thành cục lơ lửng; kéo về sát sau đầu,
         // co ngắn theo độ nghiêng của cổ (đứng thẳng: giữ nguyên)
         if (p.name === 'hairBack') {
           _f.set(0, 1, 0).applyQuaternion(bones.neck.getWorldQuaternion(_qw));
           const up = Math.max(0, _f.y);
-          if (up < 0.8) { bones.neck.getWorldPosition(_e); p.mesh.position.lerp(_e.addScaledVector(_v, bias + 0.05), 1 - up / 0.8); }
+          if (up < 0.8) { bones.neck.getWorldPosition(_e); p.mesh.position.lerp(_e.addScaledVector(_v, (bias + 0.05) * SC), 1 - up / 0.8); }
           p.hairK = 0.45 + 0.55 * Math.min(1, up / 0.8);
         }
         let ti = 0, sy2 = 1;
@@ -559,7 +561,7 @@
           _v.subVectors(_e, _cam);
           const tt = (_ps.dot(_C) - _cam.dot(_C)) / Math.min(-1e-4, _v.dot(_C));
           const X = _v.multiplyScalar(tt).add(_cam).sub(_ps);
-          const tu = X.dot(_R), tv = X.y, lt = Math.hypot(tu, tv);
+          const tu = X.dot(_R), tv = X.y, lt = Math.hypot(tu, tv) / SC;
           if (p.tilts) {
             // độ chĩa về phía camera trong không gian ô sprite (đã nghiêng PITCH)
             _d.subVectors(_e, _p).normalize();
@@ -582,7 +584,7 @@
           bones.kneeL.getWorldPosition(_e); bones.kneeR.getWorldPosition(_sk); _e.add(_sk).multiplyScalar(0.5);
           _v.subVectors(_e, _cam);
           const tt = (_ps.dot(_C) - _cam.dot(_C)) / Math.min(-1e-4, _v.dot(_C));
-          const X = _v.multiplyScalar(tt).add(_cam).sub(_ps), tu = X.dot(_R), tv = X.y, lt = Math.hypot(tu, tv), rest = B.thigh * cP;
+          const X = _v.multiplyScalar(tt).add(_cam).sub(_ps), tu = X.dot(_R), tv = X.y, lt = Math.hypot(tu, tv) / SC, rest = B.thigh * cP;
           sy2 = clamp(lt / rest, 0.55, 1.05);
           if (lt > rest * 0.3 || p.rq === null) { const q = Math.round(Math.atan2(tu, -tv) / STEP); if (p.rq === null || Math.abs(q - p.rq) >= 1) p.rq = q; }
         }
@@ -594,7 +596,7 @@
           spinAng = Math.round(Math.atan2(-_f.dot(_R), _f.y) / STEP) * STEP;
         }
         p.mesh.rotation.set(0, camYaw, p.endObj || p.name === 'skirt' ? p.rq * STEP : spinAng);
-        p.mesh.scale.set(1, p.name === 'hairBack' ? p.hairK ?? 1 : sy2, 1);
+        p.mesh.scale.set(SC, SC * (p.name === 'hairBack' ? p.hairK ?? 1 : sy2), SC);
         // (Tactics Fantasy) ngả cả nhân vật về phía camera quanh gót chân: nhìn từ trên cao không bị bẹt
         if (s.lean) {
           _qLean.setFromAxisAngle(_R, -s.lean);
