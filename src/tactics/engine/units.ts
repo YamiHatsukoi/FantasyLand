@@ -73,6 +73,8 @@ function all() {
 
 /** Mọi tướng bán trong cửa hàng (không gồm quái và vật triệu hồi). */
 export const arenaUnits = () => all().list;
+/** Every unit, monsters and summons included. */
+export const everyArenaUnit = (): ArenaUnit[] => Object.values(all().byId);
 /** Rebuilds the units (after spell tuning changes). */
 export const resetArenaUnits = () => { cache = null; };
 /** Một tướng, quái hay vật triệu hồi theo id. */

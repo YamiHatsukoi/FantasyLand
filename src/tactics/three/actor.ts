@@ -52,6 +52,8 @@ const HEAD: Record<string, string | undefined> = {
 /** Kiểu sinh vật vẽ bằng sprite khung (không phải người). */
 type BeastKind = "wolf" | "golem" | "phoenix";
 const BEAST_OF: Partial<Record<Look["body"], BeastKind>> = { wolf: "wolf", golem: "golem", robot: "golem", turret: "golem", dragon: "phoenix" };
+/** Sinh vật vẽ bằng sprite khung (không dựng atlas người). */
+export const isBeast = (look: Look) => !!BEAST_OF[look.body];
 const BEAST: Record<BeastKind, { run: string[]; idle: string; atk: string[]; step: number; atkT: number; fly?: string[]; h: number }> = {
   wolf: { run: ["wolf_run0", "wolf_run1", "wolf_run2", "wolf_run3"], idle: "wolf_idle", atk: ["wolf_bite"], step: 0.09, atkT: 0.3, h: 0.9 },
   golem: { run: ["golem_walk0", "golem_idle", "golem_walk1", "golem_idle"], idle: "golem_idle", atk: ["golem_raise", "golem_slam"], step: 0.16, atkT: 0.55, h: 1.9 },

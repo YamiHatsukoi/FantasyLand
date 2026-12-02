@@ -460,3 +460,12 @@
   .tf-cap { bottom: 42px; }
   .tf-sell { top: 8px; bottom: auto; }
 }
+
+/* màn nạp nhân vật lúc vào game */
+.tf-loading { position: absolute; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(6, 10, 16, .88); color: #f0e6d2; font-size: 18px; }
+.tf-loading .bar { width: min(320px, 70vw); height: 8px; border: 1px solid #c8aa6e; border-radius: 4px; overflow: hidden; background: #0a1520; }
+.tf-loading .bar i { display: block; height: 100%; width: 0; background: linear-gradient(180deg, #ffe9a8, #c89010); }
+
+/* thanh máu: trừ ngay khi trúng, để lại vệt trắng tụt chậm phía sau (sốc sát thương) */
+.tf-uhud .hp .v { transition: none; }
+.tf-uhud .hp .gh { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #fff; opacity: .92; transition: width .45s cubic-bezier(.3, 0, .6, 1) .22s; }

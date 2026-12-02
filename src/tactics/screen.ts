@@ -20,6 +20,7 @@ import { TRAITS, traitDesc, traitTier } from "./engine/traits";
 import type { Star } from "./engine/types";
 import { arenaUnit, arenaUnits } from "./engine/units";
 import { arenaItemURL } from "./itemIcons";
+import { preloadActors } from "./three/atlasStore";
 import { COST_COL, STAR_COL, TacticsView } from "./three/view";
 import "./style.css";
 import "./hud.css";
@@ -92,6 +93,16 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   el.append(stage, ui);
   const view = new TacticsView(stage);
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__tf = { view, M, ARENAS, arenaOf, openArenas: () => openArenas() };
+  // nạp sẵn toàn bộ nhân vật lúc vào game (atlas lưu IndexedDB, lần sau gần như tức thì), khỏi giật lúc vào trận
+  {
+    let ov: HTMLElement | null = null, bar: HTMLElement | null = null;
+    const timer = setTimeout(() => {
+      bar = h("i", null);
+      ov = h("div", { class: "tf-loading" }, h("b", null, "Đang chuẩn bị nhân vật…"), h("div", { class: "bar" }, bar));
+      el.append(ov);
+    }, 200);
+    void preloadActors((n, t) => { if (bar) bar.style.width = `${Math.round((n / Math.max(1, t)) * 100)}%`; }).finally(() => { clearTimeout(timer); ov?.remove(); });
+  }
   let save = loadSave(session);
   let alive = true;
   let mode: "lobby" | "match" | "end" = "lobby";

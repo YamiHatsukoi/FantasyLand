@@ -79,8 +79,8 @@ export interface Fighter {
 
 export type CombatEvent =
   | { t: "attack"; from: number; to: number; ranged: boolean; el: Element; time: number }
-  | { t: "hit"; uid: number; amount: number; crit: boolean; magic: boolean; trueDmg?: boolean; el: Element }
-  | { t: "miss"; uid: number }
+  | { t: "hit"; uid: number; /** người ra đòn, đòn đánh thường? */ from?: number; atk?: boolean; amount: number; /** phần khiên đã nuốt */ abs?: number; crit: boolean; magic: boolean; trueDmg?: boolean; el: Element }
+  | { t: "miss"; uid: number; from?: number }
   | { t: "heal"; uid: number; amount: number }
   | { t: "shield"; uid: number; amount: number }
   | { t: "cast"; uid: number; spell: SpellDef; targets: number[]; at?: Hex }
@@ -421,7 +421,7 @@ export class ArenaBattle {
     f.attacks++;
     const land = () => {
       if (!f.alive || !tg.alive) return;
-      if (f.blind > this.time || this.rng.next() < tg.dodge + (tg.dodgeT > this.time ? tg.dodgeV : 0)) { this.events.push({ t: "miss", uid: tg.uid }); return; }
+      if (f.blind > this.time || this.rng.next() < tg.dodge + (tg.dodgeT > this.time ? tg.dodgeV : 0)) { this.events.push({ t: "miss", uid: tg.uid, from: f.uid }); return; }
       const crit = this.rng.next() < f.crit + (f.critUp > this.time ? f.critV : 0);
       let dmg = f.ad * (crit ? f.critDmg : 1);
       const dealt = this.damage(f, tg, dmg, "phys", { crit, attack: true });
@@ -531,7 +531,7 @@ export class ArenaBattle {
     tg.hp -= left;
     tg.taken += dmg;
     src.dealt += dmg;
-    this.events.push({ t: "hit", uid: tg.uid, amount: dmg, crit: !!o.crit, magic: kind === "magic", trueDmg: kind === "true", el: src.unit.origin });
+    this.events.push({ t: "hit", uid: tg.uid, from: src.uid, atk: !!o.attack, amount: dmg, abs: dmg - left, crit: !!o.crit, magic: kind === "magic", trueDmg: kind === "true", el: src.unit.origin });
     // mana from being hit
     if (!o.dot) tg.mana = Math.min(tg.maxMana, tg.mana + Math.min(15, 1 + dmg * 0.03));
     // vamp

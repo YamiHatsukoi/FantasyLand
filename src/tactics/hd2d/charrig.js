@@ -173,7 +173,7 @@
     function setAppearance(opts) {
       for (const p of parts) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
       // atlas + texture chỉ số DÙNG CHUNG theo ngoại hình (goblin / cướp / dân làng trùng nhau rất nhiều → tải nhanh hơn hẳn)
-      const key = JSON.stringify(opts);
+      const key = atlasKey(opts);
       let C = ATLAS_CACHE.get(key);
       if (!C) { const at = G.build(opts); C = { atlas: at, idx: indexTexture(THREE, at) }; ATLAS_CACHE.set(key, C); }
       atlas = C.atlas;
@@ -737,5 +737,21 @@
     return { atlas, quad, icon, parts: byName };
   }
 
-  window.HD2DRig = { create, createProps };
+  // kho atlas dùng chung: lưu / nạp sẵn từ IndexedDB (three/atlasStore.ts) để vào trận không phải dựng lại từng con
+  const atlasKey = opts => JSON.stringify(opts);
+  const atlasCache = {
+    key: atlasKey,
+    has: key => ATLAS_CACHE.has(key),
+    get: key => ATLAS_CACHE.get(key)?.atlas || null,
+    put(THREE, key, atlas) { if (!ATLAS_CACHE.has(key)) ATLAS_CACHE.set(key, { atlas, idx: indexTexture(THREE, atlas) }); },
+    /** Dựng atlas (nếu chưa có) và trả về. */
+    bake(THREE, opts) {
+      const key = atlasKey(opts);
+      let C = ATLAS_CACHE.get(key);
+      if (!C) { const at = window.HD2DCharGen.build(opts); C = { atlas: at, idx: indexTexture(THREE, at) }; ATLAS_CACHE.set(key, C); }
+      return { key, atlas: C.atlas };
+    },
+  };
+
+  window.HD2DRig = { create, createProps, atlasCache };
 })();

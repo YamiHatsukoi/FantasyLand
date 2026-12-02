@@ -14,7 +14,7 @@ import { arenaOf, type ArenaTheme } from "../engine/arenas";
 import "../hd2d/trees.js";
 import { arenaUnit } from "../engine/units";
 import { COLS, ROWS, HALF } from "../engine/hex";
-import { DT, MOVE_TIME, type ArenaBattle, type CombatEvent, type Fighter } from "../engine/combat";
+import { ArenaBattle, DT, MOVE_TIME, type CombatEvent, type Fighter } from "../engine/combat";
 import type { Element } from "../../combat/types";
 import type { Star } from "../engine/types";
 import { arenaItemURL } from "../itemIcons";
@@ -46,9 +46,9 @@ interface Shown {
   st?: { front?: THREE.Mesh; tether?: THREE.Mesh; emp?: THREE.Sprite; unstop?: THREE.Mesh };
   actor: Actor; unitId: string; star: number; key: string; hud: HTMLElement; yaw: number; px: number; pz: number; moving: boolean;
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
-  els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
+  els?: { hp: HTMLElement; gh: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
   /** Vòng sáng dưới chân tướng ★3+. */
-  aura?: THREE.Mesh; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+  aura?: THREE.Mesh; /** đòn đã tính xong nhưng chưa chạm tới (chưa trừ trên thanh máu) */ pend?: { amt: number; abs: number }; /** thời điểm (giờ view) đòn cuối chạm */ landT?: number; barKey?: string; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
 }
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
@@ -292,8 +292,8 @@ export class TacticsView {
     const u = arenaUnit(s.unitId)!;
     // số sao thể hiện bằng màu khung thanh máu (đồng / bạc / vàng / lăng kính) và cỡ tướng, không vẽ dãy sao
     s.hud.className = `tf-uhud ${enemy ? "foe" : "ally"} c${u.cost} s${s.star}`;
-    s.hud.innerHTML = `<b class="lvc"></b><div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
-    s.els = { hp: s.hud.querySelector(".hp .v") as HTMLElement, sh: s.hud.querySelector(".hp .sh") as HTMLElement, mp: s.hud.querySelector(".mp i") as HTMLElement, its: s.hud.querySelector(".its") as HTMLElement };
+    s.hud.innerHTML = `<b class="lvc"></b><div class="hp"><i class="gh"></i><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
+    s.els = { hp: s.hud.querySelector(".hp .v") as HTMLElement, gh: s.hud.querySelector(".hp .gh") as HTMLElement, sh: s.hud.querySelector(".hp .sh") as HTMLElement, mp: s.hud.querySelector(".mp i") as HTMLElement, its: s.hud.querySelector(".its") as HTMLElement };
     s.hpW = s.shW = s.mpW = -1; s.itemSig = undefined;
   }
   private auraGeo = new THREE.RingGeometry(0.55, 1, 40);
@@ -490,6 +490,8 @@ export class TacticsView {
     for (const s of this.shown.values()) s.actor.setVisible(!b);
     for (const s of this.shown.values()) s.hud.style.display = b ? "none" : "";
     this.fx.clear();
+    this.timers.length = 0;
+    this.land.clear();
     this.introT = b ? INTRO : 0;
     if (b) {
       this.prewarm(b.fighters.map((f) => f.unit.id));
@@ -501,6 +503,7 @@ export class TacticsView {
     const b = this.battle;
     if (!b) return;
     const ev = b.events;
+    this.castNow = false;
     for (; this.evIndex < ev.length; this.evIndex++) this.onEvent(ev[this.evIndex], b);
     if (this.evIndex > 4000) { ev.splice(0, this.evIndex); this.evIndex = 0; }
   }
@@ -531,26 +534,40 @@ export class TacticsView {
         const hitIn = a.actor.attack(src ? b.attackSpeed(src) : 1);
         if (e.ranged) {
           const cls = a.actor.weaponClass;
-          this.later(Math.max(0, hitIn * 0.6), () => {
+          const fire = Math.max(0, hitIn * 0.6);
+          const from0 = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
+          const flight = Math.max(0.12, from0.distanceTo(this.bodyPt(e.to)) * 0.045);
+          // sát thương / thanh máu chỉ đổi khi đạn tới nơi
+          this.pushLand(e.from, e.to, fire + flight);
+          this.later(fire, () => {
             const from = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
             const to = () => this.bodyPt(e.to);
-            this.fx.projectile(from, to, e.el, Math.max(0.12, from.distanceTo(to()) * 0.045), cls === "bow" ? 0.5 : 0.2, cls === "staff");
+            this.fx.projectile(from, to, e.el, flight, cls === "bow" ? 0.5 : 0.2, cls === "staff");
           });
-        } else this.later(Math.max(0, hitIn * 0.9), () => this.fx.slash(this.bodyPt(e.to), e.el, 1.5));
+        } else {
+          // cận chiến: trúng đúng khung chém
+          this.pushLand(e.from, e.to, hitIn);
+          this.later(Math.max(0, hitIn - 0.03), () => this.fx.slash(this.bodyPt(e.to), e.el, 1.5));
+        }
         break;
       }
       case "hit": {
         const s = this.shownOf(e.uid);
         if (!s || e.amount <= 0) return;
-        s.actor.hurt(e.crit || e.amount > 300);
-        this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
-        this.fx.hit(this.bodyPt(e.uid), e.el, e.magic, e.crit);
-        if (e.crit) this.shake = Math.max(this.shake, 0.1);
+        // đòn đánh thường: chờ tới lúc chạm; chiêu: chờ động tác tung ra; sát thương theo thời gian: ngay
+        const wait = e.atk && e.from !== undefined ? this.takeLand(e.from, e.uid) : this.castNow ? 0.28 : 0;
+        if (wait > 0.02) {
+          const p = (s.pend ??= { amt: 0, abs: 0 });
+          p.amt += e.amount; p.abs += e.abs ?? 0;
+          s.landT = Math.max(s.landT ?? 0, this.time + wait);
+          this.later(wait, () => { p.amt = Math.max(0, p.amt - e.amount); p.abs = Math.max(0, p.abs - (e.abs ?? 0)); this.landHit(s, e); });
+        } else this.landHit(s, e);
         break;
       }
       case "miss": {
         const s = this.shownOf(e.uid);
-        if (s) this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), "Né", "miss", false);
+        const w = e.from !== undefined ? this.takeLand(e.from, e.uid) : 0;
+        if (s) this.later(w, () => this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), "Né", "miss", false));
         break;
       }
       case "heal": {
@@ -569,6 +586,7 @@ export class TacticsView {
         const s = this.shownOf(e.uid);
         if (!s) return;
         s.actor.cast(e.spell.fx);
+        this.castNow = true;
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
         // không hiện tên chiêu: FX + động tác đã đủ (như TFT)
@@ -578,8 +596,11 @@ export class TacticsView {
       case "death": {
         const s = this.shownOf(e.uid);
         if (!s) return;
-        s.actor.die();
-        this.fx.death(new THREE.Vector3(s.px, 0, s.pz), !(s.hud.classList.contains("foe")));
+        // chờ đòn cuối chạm tới rồi mới gục
+        this.later(Math.max(0, (s.landT ?? 0) - this.time) + 0.02, () => {
+          s.actor.die();
+          this.fx.death(new THREE.Vector3(s.px, 0, s.pz), !(s.hud.classList.contains("foe")));
+        });
         break;
       }
       case "revive": {
@@ -610,6 +631,31 @@ export class TacticsView {
       }
       case "move": break;
     }
+  }
+
+  /** Đòn chạm tới nơi: lúc này mới có số, tia lửa, nhoáng đỏ (thanh máu theo `pend`). */
+  /** Thời điểm (giờ view) các đòn đánh thường đang vung / đang bay sẽ chạm, theo cặp người đánh → mục tiêu. */
+  private land = new Map<string, number[]>();
+  private pushLand(from: number, to: number, wait: number) {
+    const k = `${from}>${to}`, q = this.land.get(k) ?? [];
+    q.push(this.time + wait);
+    this.land.set(k, q);
+  }
+  /** Còn bao lâu đòn sớm nhất của cặp này mới chạm (engine có thể đã tính xong trước). */
+  private takeLand(from: number, to: number): number {
+    const q = this.land.get(`${from}>${to}`);
+    // đòn bị huỷ giữa chừng (người đánh / mục tiêu gục) không bao giờ tới: bỏ mốc quá cũ
+    while (q && q.length > 1 && q[0] < this.time - 0.8) q.shift();
+    const at = q?.shift();
+    if (q && !q.length) this.land.delete(`${from}>${to}`);
+    return at === undefined ? 0 : Math.max(0, at - this.time);
+  }
+  private castNow = false;
+  private landHit(s: Shown, e: Extract<CombatEvent, { t: "hit" }>) {
+    s.actor.hurt(e.crit || e.amount > 300);
+    this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
+    this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
+    if (e.crit) this.shake = Math.max(this.shake, 0.1);
   }
 
   private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }) {
@@ -692,7 +738,14 @@ export class TacticsView {
       s.hud.classList.toggle("tgt", this.itemTarget === u.uid && !enemy);
       const sig = u.items.join(",");
       if (s.itemSig !== sig) { s.itemSig = sig; s.els!.its.innerHTML = u.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
-      if (s.hpW !== 100) { s.hpW = 100; s.els!.hp.style.width = "100%"; }
+      // vạch chia máu + năng lượng khởi đầu hiện luôn lúc xếp tướng (cùng bảng số liệu với lúc vào trận)
+      const bk = `${u.unitId}|${u.star}|${sig}`;
+      if (s.barKey !== bk) {
+        s.barKey = bk;
+        const f = this.planStats(u);
+        if (f) { this.setTicks(s, f.maxHp); s.els!.mp.style.width = `${Math.round((f.mana / Math.max(1, f.maxMana)) * 50) * 2}%`; s.mpW = -1; }
+      }
+      if (s.hpW !== 100) { s.hpW = 100; s.els!.hp.style.width = "100%"; s.els!.gh.style.width = "100%"; s.els!.sh.style.width = "0"; }
     };
     for (const u of this.plan.mine) put(u, `p:${u.uid}`, false);
     for (const u of this.plan.enemy) put(u, `e:${u.uid}`, true);
@@ -726,19 +779,21 @@ export class TacticsView {
       s.actor.update(dt, { x: p.x, y, z: p.z, yaw: s.yaw, camYaw: 0, moving: moving && f.alive });
       // thanh máu, khiên, năng lượng
       const sh = f.shields.reduce((a, x) => a + (x.until > b.time ? x.amt : 0), 0);
-      const tot = Math.max(f.maxHp, f.hp + sh);
+      // thanh máu chỉ trừ khi đòn chạm tới: cộng lại phần sát thương còn đang bay
+      const pa = s.pend?.amt ?? 0, pb = s.pend?.abs ?? 0;
+      const hpv = Math.min(f.maxHp, Math.max(0, f.hp) + Math.max(0, pa - pb)), shv = sh + pb;
+      const tot = Math.max(f.maxHp, hpv + shv);
       // chỉ đụng DOM khi số thay đổi (điện thoại: đổi style mỗi khung rất tốn)
-      const hpW = Math.round((Math.max(0, f.hp) / tot) * 200) / 2, shW = Math.round((sh / tot) * 200) / 2;
+      const hpW = Math.round((hpv / tot) * 200) / 2, shW = Math.round((shv / tot) * 200) / 2;
       const mpW = f.unit.spell.passive ? 100 : Math.round((f.mana / Math.max(1, f.maxMana)) * 50) * 2;
       const E = s.els!;
-      if (hpW !== s.hpW) { s.hpW = hpW; E.hp.style.width = `${hpW}%`; E.sh.style.left = `${hpW}%`; }
+      if (hpW !== s.hpW) { s.hpW = hpW; E.hp.style.width = `${hpW}%`; E.gh.style.width = `${hpW}%`; E.sh.style.left = `${hpW}%`; }
       if (shW !== s.shW) { s.shW = shW; E.sh.style.width = `${shW}%`; }
       // vạch chia mỗi 300 máu như TFT: tướng trâu nhìn là biết
       // vạch mảnh mỗi 100 máu, vạch đậm mỗi 1000 máu (như TFT): nhìn số vạch là biết tướng trâu hay giòn
-      const tkW = Math.round((100 / tot) * 10000) / 100;
-      if (tkW !== s.tkW) { s.tkW = tkW; s.hud.style.setProperty("--tk", `${tkW}%`); s.hud.style.setProperty("--tk10", `${Math.round((1000 / tot) * 10000) / 100}%`); }
+      this.setTicks(s, tot);
       if (mpW !== s.mpW) { s.mpW = mpW; E.mp.style.width = `${mpW}%`; }
-      const disp = f.alive ? "" : "none";
+      const disp = f.alive || pa > 0 || this.time < (s.landT ?? 0) + 0.05 ? "" : "none";
       if (s.hud.style.display !== disp) s.hud.style.display = disp;
       const stun = f.alive && f.stun > b.time;
       if (stun !== s.stunned) { s.stunned = stun; s.hud.classList.toggle("stun", stun); }
@@ -746,6 +801,22 @@ export class TacticsView {
       if (s.itemSig !== sig) { s.itemSig = sig; E.its.innerHTML = f.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
       if (f.alive && f.stun > b.time && Math.random() < dt * 5) this.fx.burstParticles(new THREE.Vector3(p.x, s.actor.height + 0.6, p.z), "lightning", 1, 0.6, 0.4, 0.1, 0.2, 0);
     }
+  }
+
+  /** Vạch chia thanh máu: mảnh mỗi 100 máu, đậm mỗi 1000 (theo máu tối đa / tổng máu + khiên). */
+  private setTicks(s: Shown, tot: number) {
+    const tkW = Math.round((100 / tot) * 10000) / 100;
+    if (tkW === s.tkW) return;
+    s.tkW = tkW;
+    s.hud.style.setProperty("--tk", `${tkW}%`);
+    s.hud.style.setProperty("--tk10", `${Math.round((1000 / tot) * 10000) / 100}%`);
+  }
+  private planCache = new Map<string, Fighter | undefined>();
+  /** Chỉ số của tướng đang xếp (máu tối đa, năng lượng khởi đầu), nhớ theo tướng + sao + trang bị. */
+  private planStats(u: PlanUnit): Fighter | undefined {
+    const k = `${u.unitId}|${u.star}|${u.items.join(",")}`;
+    if (!this.planCache.has(k)) this.planCache.set(k, ArenaBattle.preview({ units: [{ unitId: u.unitId, star: u.star, x: 3, y: ROWS - 1, items: u.items, ref: 1 }] }, 1));
+    return this.planCache.get(k);
   }
 
   private placeHud() {
