@@ -131,6 +131,7 @@ export class TacticsView {
     host.append(this.cv, this.hudLayer);
     this.props = window.HD2DRig.createProps(THREE, { PPU: 32 });
     this.fx = new FxSystem(this.scene, this.camera, this.pixelRatio);
+    this.fx.onError = (w, e) => this.oops(w, e);
     this.buildWorld();
     if (this.mobile) this.setQuality(1);
   }
@@ -515,7 +516,7 @@ export class TacticsView {
     if (!b) return;
     const ev = b.events;
     this.cur = null;
-    for (; this.evIndex < ev.length; this.evIndex++) { try { this.onEvent(ev[this.evIndex], b); } catch (err) { console.error(err); } }
+    for (; this.evIndex < ev.length; this.evIndex++) { try { this.onEvent(ev[this.evIndex], b); } catch (err) { this.oops(`event ${ev[this.evIndex].t}`, err); } }
     if (this.evIndex > 4000) { ev.splice(0, this.evIndex); this.evIndex = 0; }
   }
 
@@ -793,21 +794,33 @@ export class TacticsView {
     setTimeout(() => el.remove(), kind === "spell" ? 1300 : kind === "status" ? 1000 : big ? 900 : 700);
   }
 
+  /** Lỗi trong vòng vẽ: ghi lại và báo lên màn hình (mỗi loại một lần) để người chơi chụp gửi; trận vẫn chạy tiếp. */
+  onError?: (msg: string) => void;
+  private seenErr = new Set<string>();
+  oops(where: string, e: unknown) {
+    console.error(where, e);
+    const msg = `${where}: ${e instanceof Error ? e.message : String(e)}`;
+    if (this.seenErr.has(msg)) return;
+    this.seenErr.add(msg);
+    const at = e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 3).map((l) => l.trim().replace(/^at /, "").replace(/\(?https?:\/\/[^/]+\//, "(")).join(" ← ") : "";
+    this.onError?.(`${msg}${at ? ` [${at}]` : ""}`);
+  }
+  private safe(where: string, fn: () => void) { try { fn(); } catch (e) { this.oops(where, e); } }
+
   // ------------------------------------------------------------ mỗi khung
   frame(dt: number) {
     this.time += dt;
     if (this.introT > 0) this.introT = Math.max(0, this.introT - dt);
     this.warmStep();
     const seen = new Set<string>();
-    if (this.battle) this.syncBattle(dt, seen);
-    else this.syncPlan(dt, seen);
+    if (this.battle) this.safe("battle", () => this.syncBattle(dt, seen));
+    else this.safe("plan", () => this.syncPlan(dt, seen));
     for (const k of [...this.shown.keys()]) if (!seen.has(k) && !(this.battle && k.startsWith("p:"))) this.drop(k);
     // hẹn giờ của hiệu ứng, FX, cây, cờ, đuốc
-    for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); try { t.fn(); } catch (e) { console.error(e); } }
-    this.fx.update(dt);
+    for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); try { t.fn(); } catch (e) { this.oops("timer", e); } }
+    this.safe("fx", () => this.fx.update(dt));
     this.uTime.value = this.time;
-    this.forest?.update(this.camera, this.camLook);
-    this.arena.tick(this.time, dt, this.h * this.renderer.getPixelRatio());
+    this.safe("scene", () => { this.forest?.update(this.camera, this.camLook); this.arena.tick(this.time, dt, this.h * this.renderer.getPixelRatio()); });
     for (const o of this.flickers) o.scale.setScalar(0.85 + Math.sin(this.time * 13 + o.position.x) * 0.08 + Math.random() * 0.06);
     for (const o of this.waves) o.rotation.y = Math.sin(this.time * 2.4 + o.position.x) * 0.25;
     this.autoQuality(dt);
@@ -816,9 +829,9 @@ export class TacticsView {
     const sh = this.shake * 0.35;
     this.camera.position.set(this.camBase.x + (Math.random() - 0.5) * sh, this.camBase.y + (Math.random() - 0.5) * sh, this.camBase.z);
     this.camera.lookAt(this.camLook);
-    this.hilight(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.placeHud();
+    this.safe("hilight", () => this.hilight(dt));
+    this.safe("render", () => this.renderer.render(this.scene, this.camera));
+    this.safe("hud", () => this.placeHud());
   }
 
   private syncPlan(dt: number, seen: Set<string>) {
@@ -859,9 +872,12 @@ export class TacticsView {
     const b = this.battle!;
     // thứ tự đối thủ nhảy xuống
     const foes = b.fighters.filter((f) => f.side === 1);
-    for (const f of b.fighters) {
+    for (const f of b.fighters) this.safe("unit", () => this.syncFighter(f, b, dt, seen, foes));
+  }
+  private syncFighter(f: Fighter, b: ArenaBattle, dt: number, seen: Set<string>, foes: Fighter[]) {
+    {
       const key = `f:${f.uid}`;
-      if (!f.alive && !this.shown.has(key)) continue;
+      if (!f.alive && !this.shown.has(key)) return;
       const s = this.ensure(key, f.unit.id, f.star, f.side === 1);
       seen.add(key);
       const p = this.fpos(f);

@@ -131,6 +131,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   const ui = h("div", { class: "tf-ui" });
   el.append(stage, ui);
   const view = new TacticsView(stage);
+  // lỗi vẽ / hiệu ứng: báo một dòng lên màn hình (chụp lại gửi để sửa), trận vẫn chạy tiếp
+  view.onError = (msg) => toast(`Lỗi (gửi ảnh này để sửa): ${msg.slice(0, 220)}`, "bad", 9000);
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__tf = { view, M, ARENAS, arenaOf, openArenas: () => openArenas() };
   // nạp sẵn toàn bộ nhân vật lúc vào game (atlas lưu IndexedDB, lần sau gần như tức thì), khỏi giật lúc vào trận
   {
@@ -167,7 +169,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     // một lỗi vẽ / hiệu ứng không được làm đứng cả trận: ghi lại rồi chạy tiếp khung sau
-    try { tick(dt); } catch (e) { console.error(e); }
+    try { tick(dt); } catch (e) { view.oops("vòng lặp", e); }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -1046,7 +1048,14 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       if (m.phase === "carousel" && view.inCarousel) { carouselTick(); view.frameCarousel(dt); return; }
       if (battle && battle.winner === null && view.introT <= 0) {
         acc += dt;
-        while (acc >= DT && battle.winner === null) { battle.step(); acc -= DT; view.takeEvents(); }
+        try {
+          while (acc >= DT && battle.winner === null) { battle.step(); acc -= DT; view.takeEvents(); }
+        } catch (e) {
+          // lỗi trong luật trận: không để trận treo mãi — báo lỗi, xử hoà cho ván chạy tiếp
+          view.oops("trận", e);
+          acc = 0;
+          battle.winner = -1;
+        }
         view.alpha = acc / DT;
       }
       if (battle && battle.winner !== null && !finishing) { finishing = true; view.takeEvents(); setTimeout(endFight, 900); }

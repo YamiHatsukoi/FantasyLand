@@ -381,6 +381,8 @@ export class FxSystem {
     const trail = this.quad("beam", kind === "arrow" ? "physical" : kind === "fire" ? "fire" : el);
     trail.m.userData.noGrow = true; trail.m.userData.noFade = true;
     trail.mat.uniforms.op.value = kind === "arrow" ? 0.45 : 0.75;
+    // vệt cũng là một hiệu ứng có vòng đời (clear() dọn được, không bỏ sót trên sân)
+    this.lives.push({ obj: trail.m, mat: trail.mat, t: 0, max: dur });
     const tailK = kind === "arrow" ? 0.22 : kind === "bolt" ? 0.35 : 0.3;
     const width = kind === "arrow" ? 0.12 : kind === "bolt" ? (big ? 0.26 : 0.16) : big ? 0.55 : 0.38;
     let head: THREE.Object3D;
@@ -424,7 +426,7 @@ export class FxSystem {
           }
         } else if (kind === "bolt" && Math.random() < 0.5) this.parts.add(p, new THREE.Vector3(), this.tmpC.set(pal[1]), 0.1, 0.18);
       },
-      end: () => { this.release(trail.m); land(); },
+      end: () => land(),
     });
   }
 
@@ -606,8 +608,21 @@ export class FxSystem {
     const camQ = this.camera.quaternion;
     for (let i = this.lives.length - 1; i >= 0; i--) {
       const L = this.lives[i];
+      try { this.step(L, i, dt, camQ); } catch (e) {
+        // một hiệu ứng lỗi: gỡ nó ra (không để nó văng lỗi mỗi khung, đứng cả trận)
+        const at = this.lives.indexOf(L);
+        if (at >= 0) { this.lives.splice(at, 1); try { this.release(L.obj); } catch { /* bỏ qua */ } }
+        this.onError?.("fx", e);
+      }
+    }
+    this.afterLives(dt);
+  }
+  /** Báo lỗi lên màn hình (view gắn vào). */
+  onError?: (where: string, e: unknown) => void;
+  private step(L: Live, i: number, dt: number, camQ: THREE.Quaternion) {
+    {
       L.t += dt;
-      if (L.t < 0) continue;
+      if (L.t < 0) return;
       const k = Math.min(1, L.t / L.max);
       // ba pha: cỡ nở nhanh rồi chậm, sáng thêm trong ¼ đầu, ăn mòn từ 55 %
       if (L.grow && !(L.obj.userData as { noGrow?: boolean }).noGrow) {
@@ -623,8 +638,10 @@ export class FxSystem {
       }
       if (L.face) { L.obj.quaternion.copy(camQ); L.obj.rotateZ((L.obj.userData.roll as number) ?? 0); }
       L.tick?.(k, dt);
-      if (k >= 1) { this.lives.splice(i, 1); L.end?.(); this.release(L.obj); }
+      if (k >= 1) { this.lives.splice(i, 1); this.release(L.obj); L.end?.(); }
     }
+  }
+  private afterLives(dt: number) {
     this.parts.update(dt);
     for (const f of this.flashes) {
       if (!f.light.visible) continue;
