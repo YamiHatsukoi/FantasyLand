@@ -8,7 +8,7 @@ import type { Screen } from "../app";
 import { playMusic } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import type { Session } from "../net/api";
-import { confirmBox, h, toast } from "../ui/dom";
+import { append, confirmBox, h, toast } from "../ui/dom";
 import { ARENAS, DEFAULT_ARENA, GEM_REWARD, TIER_NAME, arenaOf, arenaPrice, type ArenaTheme, type ArenaTier } from "./engine/arenas";
 import { AUGMENT_BY_ID, AUGMENTS } from "./engine/augments";
 import { DT, type ArenaBattle, type Fighter } from "./engine/combat";
@@ -22,6 +22,8 @@ import { arenaUnit, arenaUnits } from "./engine/units";
 import { arenaItemURL } from "./itemIcons";
 import { COST_COL, STAR_COL, TacticsView } from "./three/view";
 import "./style.css";
+import "./hud.css";
+import { icon } from "./icons";
 
 // ------------------------------------------------------------ lưu trên máy
 /** gems = Ngọc mua sân; arenas = sân đã có; arena = sân đang dùng. */
@@ -43,7 +45,7 @@ function storeMatch(s: Session, m: M.MatchState | null) {
 
 // ------------------------------------------------------------ chữ và thẻ dùng chung
 const ROLE: Record<string, string> = { tank: "Đỡ đòn", brute: "Đấu sĩ", assassin: "Sát thủ", marksman: "Xạ thủ", mage: "Pháp sư", support: "Hỗ trợ" };
-const KIND_ICON: Record<M.RoundKind, string> = { carousel: "🎠", pve: "👾", pvp: "⚔️" };
+const KIND_ICON: Record<M.RoundKind, string> = { carousel: "wheel", pve: "skull", pvp: "swords" };
 const KIND_NAME: Record<M.RoundKind, string> = { carousel: "Chợ Tướng", pve: "Đánh Quái", pvp: "Giao Đấu" };
 const TIER_CLS = ["", "bronze", "silver", "gold", "prism"];
 const fmt = (n: number) => Math.round(n).toLocaleString("vi-VN");
@@ -94,7 +96,14 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   let mode: "lobby" | "match" | "end" = "lobby";
   let tick: (dt: number) => void = () => undefined;
 
-  const fit = () => view.resize(stage.clientWidth, stage.clientHeight);
+  const fit = () => {
+    // cỡ giao diện theo màn hình (1 ≈ 1280×720): điện thoại ngang ~0.55, máy tính lớn tới 1.15
+    // màn máy tính (tỉ lệ < 1.9) dùng giao diện nhỏ hơn 15% cho sân rộng rãi
+    const wide = stage.clientWidth / Math.max(1, stage.clientHeight) >= 1.9;
+    const k = Math.max(0.46, Math.min(1.15, Math.min(stage.clientHeight / 720, stage.clientWidth / 1280) * (wide ? 1 : 0.85)));
+    el.style.setProperty("--k", k.toFixed(3));
+    view.resize(stage.clientWidth, stage.clientHeight);
+  };
   const ro = new ResizeObserver(fit);
   ro.observe(stage);
 
@@ -169,7 +178,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     fit();
     view.setBattle(null);
     view.hideCarousel();
-    view.preview = false; fit();
+    view.preview = false; view.focusMine = false; fit();
     view.setArena(arenaOf(save.arena));
     // vài tướng đứng khoe trên sân
     const show = [...arenaUnits()].sort(() => Math.random() - 0.5).slice(0, 8);
@@ -328,7 +337,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     view.setBattle(null);
     view.hideCarousel();
     view.plan.mine = s.board.map((o, i) => ({ uid: 900 + i, unitId: o.unitId, star: o.star, items: o.items, x: o.x, y: o.y, bench: -1 }));
-    view.insets = { top: 0, bottom: 0 }; fit();
+    view.focusMine = false; view.insets = { top: 0, bottom: 0 }; fit();
     tick = (dt) => view.frame(dt);
     const st = s.stats;
     ui.replaceChildren(h("div", { class: "tf-end" },
@@ -364,27 +373,36 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     let dmgOpen = false;
     let dmgTab: "dealt" | "taken" | "healed" = "dealt";
 
-    // ----- khung giao diện
-    const top = h("div", { class: "tf-top" });
-    const traits = h("div", { class: "tf-traits" });
-    const players = h("div", { class: "tf-players" });
-    const itemsCol = h("div", { class: "tf-items" });
-    const shop = h("div", { class: "tf-shop" });
-    const sellZone = h("div", { class: "tf-sell hidden" }, "Thả vào đây để bán");
+    // ----- khung giao diện (bố cục kiểu TFT điện thoại: không phủ khung lên sân, nút tròn ở bốn góc)
+    let leftMode: "traits" | "items" = "traits";
+    const tl = h("div", { class: "g-tl" });
+    const top = h("div", { class: "g-track" });
+    const tr = h("div", { class: "g-tr" });
+    const left = h("div", { class: "g-left" });
+    const itemsCol = h("div", { class: "g-items" });
+    const players = h("div", { class: "g-players" });
+    const xpBox = h("div", { class: "g-xp" });
+    const goldBox = h("div", { class: "g-gold" });
+    const rollBtn = h("button", { class: "g-orb rollb", type: "button" });
+    const shop = h("div", { class: "g-shop" });
+    const sellL = h("div", { class: "g-sell l hidden" }), sellR = h("div", { class: "g-sell r hidden" });
     const banner = h("div", { class: "tf-banner hidden" });
     const overlay = h("div", { class: "tf-overlay" });
     const dmg = h("div", { class: "tf-dmg hidden" });
-    const cap = h("div", { class: "tf-cap" });
-    const menuBtn = h("button", { class: "tf-icon-btn tf-menu", type: "button", onclick: openMenu }, "☰");
-    const dmgBtn = h("button", { class: "tf-icon-btn tf-dmgbtn", type: "button", title: "Thống kê sát thương", onclick: () => { dmgOpen = !dmgOpen; renderDmg(); } }, "📊");
-    ui.replaceChildren(top, traits, players, itemsCol, cap, shop, sellZone, dmg, banner, overlay, menuBtn, dmgBtn);
+    const cap = h("div", { class: "g-cap" });
+    rollBtn.addEventListener("click", () => act(M.reroll(m, me()), "click"));
+    ui.replaceChildren(cap, left, itemsCol, players, top, tl, tr, xpBox, goldBox, rollBtn, shop, sellL, sellR, dmg, banner, overlay);
 
     const setInsets = () => {
-      const sh = shop.getBoundingClientRect().height || 0;
-      const head = (shop.querySelector(".tf-shop-head") as HTMLElement | null)?.getBoundingClientRect().height ?? 34;
-      // màn thấp (điện thoại ngang): cửa hàng phủ lên hàng chờ như TFT mobile, sân vẫn to
-      const short = stage.clientHeight < 520;
-      view.insets = { top: short ? 30 : 40, bottom: short ? head + 6 : Math.max(40, sh - 14) };
+      // cửa hàng mở ở trên cùng (phủ lên nửa sân đối thủ, như TFT); dưới đáy chỉ có hai nút tròn ở góc → sân gần như kín màn hình
+      const k = Number(getComputedStyle(el).getPropertyValue("--k")) || 1;
+      view.focusMine = shopShown();
+      if (view.focusMine) {
+        // cửa hàng mở ở trên: sân (nửa của mình + hàng chờ) thu vào phần dưới hàng thẻ, không bị che
+        const bar = shop.querySelector(".g-shopbar") ?? shop.querySelector(".g-cards");
+        const under = Math.max(70 * k, (bar?.getBoundingClientRect().bottom ?? 0) - stage.getBoundingClientRect().top + 6 * k);
+        view.insets = { top: under, bottom: 8 * k, side: 235 * k };
+      } else view.insets = { top: 100 * k, bottom: 10 * k, side: 235 * k };
       fit();
     };
 
@@ -392,11 +410,13 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const close = popup(ui, h("div", { class: "tf-menu-pop" }, h("h3", null, "Tạm dừng"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openRules(); } }, "Cách chơi"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openItems(); } }, "Bảng ghép đồ"),
+        h("button", { class: "tf-btn", type: "button", onclick: () => { close(); save.timer = !save.timer; storeSave(session, save); refresh(); } }, save.timer ? "Tắt giới hạn thời gian" : "Bật giới hạn thời gian"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); stop(); lobby(); } }, "Về sảnh (giữ trận)"),
         h("button", { class: "tf-btn danger", type: "button", onclick: async () => { close(); if (await confirmBox("Rời trận", "Rời trận sẽ tính là hạng 8.", "Rời trận")) { stop(); finishMatch(m, 8); } } }, "Rời trận")));
     }
     const stop = () => { battle = null; view.setBattle(null); };
     if (import.meta.env.DEV) Object.assign((window as unknown as Record<string, Record<string, unknown>>).__tf, { m, refresh: () => refresh(), startFight: () => startFight(), pickAt: (x: number, y: number) => pickCarousel(x, y),
+      setShop: (o: boolean) => { shopOpen = o; refresh(); },
       /** (thử) tua nhanh tới vòng có nhãn `label` hoặc tới lúc chọn Lõi. */
       ff: (label?: string) => {
         for (let g = 0; g < 80 && m.phase !== "end"; g++) {
@@ -411,114 +431,150 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       } });
 
     // ----- vẽ lại giao diện
+    let lastShopShown = false;
+    const isPlanning = () => (m.phase === "plan" || m.phase === "augment") && !battle;
+    const shopShown = () => shopOpen && isPlanning();
     function refresh() {
       const p = me();
-      const planning = (m.phase === "plan" || m.phase === "augment") && !battle;
+      const planning = isPlanning();
       view.plan.mine = p.units.map((u) => ({ uid: u.uid, unitId: u.unitId, star: u.star, items: u.items, x: u.x, y: u.y, bench: u.bench }));
       view.plan.enemy = [];
       view.prewarm(p.shop.filter((x): x is string => !!x));
       renderTop();
-      renderTraits();
+      renderCorners();
+      renderLeft();
       renderPlayers();
-      renderItems();
       renderShop(planning);
       const onB = M.onBoard(p).length, capN = M.boardSize(p);
-      cap.className = `tf-cap ${onB < capN && planning ? "warn" : ""}`;
-      cap.textContent = battle ? "" : `${onB} / ${capN}`;
-      cap.hidden = !!battle || m.phase === "carousel";
+      cap.className = `g-cap ${onB < capN ? "warn" : ""}`;
+      cap.replaceChildren(icon("helmet"), `${onB}/${capN}`);
+      cap.hidden = !planning || shopShown() || m.phase === "carousel";
+      if (shopShown() !== lastShopShown) { lastShopShown = shopShown(); requestAnimationFrame(setInsets); }
       if (dmgOpen) renderDmg();
     }
     function renderTop() {
       const n = M.roundsIn(m.stage);
       const rounds = Array.from({ length: n }, (_, i) => {
         const k = M.roundKind(m.stage, i + 1);
-        return h("span", { class: `r ${i + 1 === m.round ? "now" : i + 1 < m.round ? "done" : ""} ${k}`, title: KIND_NAME[k] }, KIND_ICON[k]);
+        return h("span", { class: `${i + 1 === m.round ? "now" : i + 1 < m.round ? "done" : ""}`, title: KIND_NAME[k] }, icon(KIND_ICON[k]));
       });
       const timer = battle ? Math.floor(battle.time) : Math.ceil(planT);
       const showT = battle || (save.timer && m.phase === "plan");
-      top.replaceChildren(
-        h("div", { class: "lbl" }, M.roundLabel(m)),
-        h("div", { class: "rounds" }, rounds),
-        h("div", { class: `timer ${!battle && planT <= 5 && showT ? "warn" : ""}` }, showT ? String(timer) : "—"),
-        h("div", { class: "tbar" }, h("i", { style: `width:${battle ? Math.min(100, (battle.time / 45) * 100) : showT ? (planT / planMax()) * 100 : 0}%` })));
+      const pct = battle ? Math.min(100, (battle.time / 45) * 100) : showT ? (planT / planMax()) * 100 : 0;
+      top.hidden = shopShown();
+      top.replaceChildren();
+      append(top, [
+        h("div", { class: "g-banner" },
+          h("b", { class: "st" }, M.roundLabel(m)),
+          h("div", { class: "g-rounds" }, rounds),
+          h("div", { class: `g-clock ${!battle && planT <= 5 && showT ? "warn" : ""}` }, icon("clock"), showT ? String(timer) : "–")),
+        h("div", { class: "g-tbar" }, h("i", { style: `width:${pct}%` })),
+        isPlanning() && m.phase === "plan" ? h("button", { class: "g-ready", type: "button", onclick: tryReady }, "Sẵn sàng") : null]);
+      const bar = shop.querySelector(".tbar i") as HTMLElement | null;
+      if (bar) bar.style.width = `${pct}%`;
     }
     const planMax = () => (m.stage === 1 ? 20 : M.currentKind(m) === "pve" ? 25 : 32);
 
+    function renderCorners() {
+      const p = me();
+      const planning = isPlanning();
+      // trên trái: chuyển Tộc hệ / Trang bị, số trang bị đang có
+      const nItems = p.items.length;
+      tl.replaceChildren(h("div", { class: "g-pill" },
+        h("button", { class: leftMode === "traits" && !shopShown() ? "on" : "", type: "button", title: "Tộc hệ", onclick: () => { leftMode = "traits"; shopOpen = false; refresh(); } }, icon("hex")),
+        h("button", { class: leftMode === "items" || shopShown() ? "on" : "", type: "button", title: "Trang bị", onclick: () => { leftMode = "items"; refresh(); } }, icon("bag")),
+        nItems ? h("span", { class: "g-badge" }, String(nItems)) : null));
+      // trên phải
+      tr.replaceChildren(
+        h("button", { class: `g-rbtn ${dmgOpen ? "on" : ""}`, type: "button", title: "Thống kê sát thương", onclick: () => { dmgOpen = !dmgOpen; renderDmg(); renderCorners(); } }, icon("chart")),
+        h("button", { class: "g-rbtn", type: "button", title: "Tạm dừng", onclick: openMenu }, icon("gear")));
+      // dưới trái: Mua KN
+      const need = M.XP_NEXT[p.level] || 0;
+      const xpBtn = h("button", { class: "g-orb xpb", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") },
+        h("b", null, "Mua KN"), h("span", { class: "pr" }, icon("coin"), String(M.xpCost(p))));
+      xpBox.style.setProperty("--xp", String(need ? (p.xp / need) * 100 : 100));
+      xpBox.replaceChildren(h("i", { class: "ring" }), h("span", { class: "lbl g-sh" }, need ? `${p.xp}/${need}` : "MAX"), xpBtn, h("span", { class: "lv" }, String(p.level)));
+      // dưới phải: vàng (chạm để mở / đóng cửa hàng), chuỗi thắng / thua, đồng lãi
+      const interest = M.interestOf(p);
+      const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!isPlanning()) { openIncome(); return; } shopOpen = !shopOpen; refresh(); } },
+        h("span", { class: "bag" }, icon("bag")), h("b", null, String(p.gold)),
+        h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))));
+      goldBox.replaceChildren();
+      append(goldBox, [
+        Math.abs(p.streak) >= 1 ? h("span", { class: `g-streak ${p.streak < 0 ? "lose" : ""}`, onclick: openIncome }, icon(p.streak > 0 ? "fire" : "snow"), String(Math.abs(p.streak))) : null,
+        goldBtn]);
+      // Làm mới (chỉ khi cửa hàng mở)
+      rollBtn.hidden = !shopShown();
+      rollBtn.disabled = !planning;
+      rollBtn.replaceChildren(h("b", null, "Làm mới"), h("span", { class: "pr" }, p.freeRollsLeft > 0 ? `Miễn phí ×${p.freeRollsLeft}` : [icon("coin"), String(M.REROLL_COST)]));
+    }
+
+    function renderLeft() {
+      const showItems = shopShown() || leftMode === "items";
+      left.hidden = showItems;
+      itemsCol.hidden = !showItems;
+      if (showItems) renderItems(); else renderTraits();
+    }
     function renderTraits() {
       const counts = M.boardTraits(me());
       const rows = Object.entries(counts).map(([id, n]) => ({ id, n, tier: traitTier(id, n) }))
         .sort((a, b) => b.tier - a.tier || b.n - a.n || a.id.localeCompare(b.id));
-      traits.replaceChildren(...rows.map((r) => {
+      left.replaceChildren(...rows.map((r) => {
         const t = TRAITS[r.id];
-        const next = t.breaks.find((b) => b > r.n);
+        const next = t.breaks.find((b) => b > r.n) ?? t.breaks[t.breaks.length - 1];
         const tierN = r.tier + 1 >= t.breaks.length && r.tier >= 0 ? 3 : r.tier + 1;
-        return h("button", { class: `tf-trait ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""}`, type: "button", onclick: () => openTrait(r.id) },
-          h("span", { class: "hex" }, t.icon),
-          h("span", { class: "n" }, String(r.n)),
-          h("span", { class: "nm" }, t.name, h("small", null, t.breaks.map((b, i) => h("i", { class: r.n >= b ? (r.tier === i ? "cur" : "ok") : "" }, String(b))))),
-          next && r.tier < 0 ? h("span", { class: "need" }, `${r.n}/${next}`) : null);
+        return h("button", { class: `g-trait g-sh ${r.tier >= 0 ? `on ${TIER_CLS[Math.min(4, tierN)]}` : ""}`, type: "button", onclick: () => openTrait(r.id) },
+          h("span", { class: "hx" }, h("span", null, t.icon)),
+          h("span", { class: "t" }, h("b", null, t.name), h("span", null, String(r.n), h("i", null, ` / ${next}`))));
       }));
     }
     function renderPlayers() {
+      players.hidden = shopShown() || dmgOpen;
       const opp = (() => { const f = m.fights.find((x) => x.a === 0 || x.b === 0); return f ? (f.a === 0 ? f.b : f.a) : -1; })();
       const list = [...m.players].sort((a, b) => (a.place && b.place ? a.place - b.place : a.place ? 1 : b.place ? -1 : b.hp - a.hp));
-      players.replaceChildren(...list.map((p) => h("div", { class: `tf-pl ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""}` },
-        h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)),
-        h("div", { class: "grow" }, h("div", { class: "nm" }, p.name), h("div", { class: "hpb" }, h("i", { style: `width:${Math.max(0, Math.min(100, p.hp))}%` }))),
-        h("b", { class: "hp" }, p.place ? `#${p.place}` : String(Math.max(0, p.hp))))));
+      players.replaceChildren(...list.map((p) => h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""}` },
+        h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
+        h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, p.icon)))));
     }
     function renderItems() {
       const p = me();
       const slots: { it: string; i: number; n: number }[] = [];
       p.items.forEach((it, i) => { const same = isTool(it) ? slots.find((x) => x.it === it) : undefined; if (same) same.n++; else slots.push({ it, i, n: 1 }); });
+      itemsCol.className = `g-items ${slots.length <= 5 ? "one" : ""}`;
       itemsCol.replaceChildren(...slots.map(({ it, i, n }) => {
-        const b = h("button", { class: `tf-ibtn ${isComponent(it) ? "comp" : isTool(it) ? "tool" : "done"} ${selItem === i ? "sel" : ""}`, type: "button", "data-i": String(i) }, itemImg(it), n > 1 ? h("span", { class: "n" }, `×${n}`) : null);
+        const b = h("button", { class: `g-ibtn ${isComponent(it) ? "comp" : isTool(it) ? "tool" : "done"} ${selItem === i ? "sel" : ""}`, type: "button", "data-i": String(i) }, itemImg(it), n > 1 ? h("span", { class: "n" }, `×${n}`) : null);
         bindItem(b, i);
         return b;
       }));
     }
     function renderShop(planning: boolean) {
       const p = me();
-      const need = M.XP_NEXT[p.level] || 0;
+      shop.hidden = !shopShown();
+      if (shop.hidden) return;
       const cards = p.shop.map((id, s) => {
-        if (!id) return h("div", { class: "tf-card empty" });
+        if (!id) return h("div", { class: "g-card empty" });
         const u = arenaUnit(id)!;
         const up = M.starAfterBuying(p, id, p.shop.filter((x) => x === id).length);
-        const have = p.units.some((o) => o.unitId === id);
-        const card = h("button", { class: `tf-card c${u.cost} ${up ? "up" : have ? "have" : ""} ${p.gold < u.cost ? "poor" : ""}`, type: "button", disabled: !planning },
+        const card = h("button", { class: `g-card c${u.cost} ${up ? "up" : ""} ${p.gold < u.cost ? "poor" : ""}`, type: "button", disabled: !planning },
           h("img", { class: "art", src: view.portrait(id, true), alt: "", draggable: false }),
-          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", { style: `--c:${TRAITS[t].color}` }, TRAITS[t].icon), TRAITS[t].name))),
-          h("div", { class: "foot" }, h("b", null, u.name), h("span", { class: "cs" }, h("i", { class: "coin" }), `${u.cost}`)),
-          up ? h("div", { class: "upst", style: `color:${STAR_COL[up]}` }, "★".repeat(up)) : null);
+          h("i", { class: "fade" }),
+          h("div", { class: "trs" }, u.traits.map((t) => h("span", null, h("i", null, h("span", null, TRAITS[t].icon)), TRAITS[t].name))),
+          h("div", { class: "foot" }, h("b", null, u.name), h("span", null, icon("coin"), String(u.cost))),
+          up ? h("div", { class: "up", style: `color:${STAR_COL[up]}` }, Array.from({ length: up }, () => icon("star"))) : null);
         card.addEventListener("click", () => act(M.buy(m, p, s), "coin"));
         card.addEventListener("contextmenu", (e) => { e.preventDefault(); popup(ui, unitCard(id), "wide"); });
-        card.append(h("span", { class: "info", onclick: (e: Event) => { e.stopPropagation(); popup(ui, unitCard(id), "wide"); } }, "i"));
+        card.append(h("span", { class: "info", onclick: (e: Event) => { e.stopPropagation(); popup(ui, unitCard(id), "wide"); } }, icon("info")));
         return card;
       });
       const odds = M.ODDS[p.level];
-      const interest = M.interestOf(p);
-      shop.className = `tf-shop ${shopOpen && !battle && m.phase !== "carousel" ? "" : "mini"}`;
-      const xpPct = need ? (p.xp / need) * 100 : 100;
       shop.replaceChildren(
-        h("div", { class: "tf-shop-head" },
-          h("div", { class: "odds", title: "Tỉ lệ ra tướng theo giá ở cấp hiện tại" }, odds.map((o, i) => h("span", { style: `color:${COST_COL[i + 1]}` }, h("i", { style: `background:${COST_COL[i + 1]}` }), `${o}%`))),
-          h("button", { class: "gold", type: "button", onclick: openIncome, title: "Thu nhập mỗi vòng" },
-            h("span", { class: "coin big" }), h("b", null, String(p.gold)),
-            h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))),
-            p.streak >= 2 || p.streak <= -2 ? h("small", { class: p.streak > 0 ? "win" : "lose" }, `${p.streak > 0 ? "🔥" : "❄️"}${Math.abs(p.streak)}`) : null),
-          h("div", { class: "right" },
-            h("button", { class: "toggle", type: "button", onclick: () => { shopOpen = !shopOpen; refresh(); setTimeout(setInsets, 0); } }, shopOpen && !battle ? "▾" : "Cửa hàng ▴"),
-            planning ? h("button", { class: "ready", type: "button", onclick: tryReady }, "Sẵn sàng") : null)),
-        h("div", { class: "tf-shop-row" },
-          h("div", { class: "tf-lv", style: `--xp:${xpPct}`, title: need ? `${p.xp}/${need} kinh nghiệm` : "Cấp tối đa" }, h("b", null, String(p.level)), h("small", null, need ? `${p.xp}/${need}` : "MAX")),
-          h("div", { class: "tf-shop-side" },
-            h("button", { class: "tf-act xp", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") },
-              h("span", { class: "ic" }, "⇈"), h("b", null, "Mua KN"), h("span", { class: "pr" }, h("i", { class: "coin" }), String(M.xpCost(p)))),
-            h("button", { class: "tf-act roll", type: "button", disabled: !planning, onclick: () => act(M.reroll(m, p), "click") },
-              h("span", { class: "ic" }, "↻"), h("b", null, "Làm mới"), h("span", { class: "pr" }, p.freeRollsLeft > 0 ? `Miễn phí ×${p.freeRollsLeft}` : h("span", null, h("i", { class: "coin" }), String(M.REROLL_COST))))),
-          h("div", { class: "tf-cards" }, cards),
-          h("button", { class: `tf-lock ${p.locked ? "on" : ""}`, type: "button", disabled: !planning, title: p.locked ? "Mở khoá cửa hàng" : "Khoá cửa hàng" }, p.locked ? "🔒" : "🔓")));
-      shop.querySelector(".tf-lock")?.addEventListener("click", () => { M.toggleLock(m, p); refresh(); });
+        h("div", { class: "tbar" }, h("i")),
+        h("div", { class: "g-cards" }, cards),
+        h("div", { class: "g-shopbar" },
+          h("div", { class: "g-odds g-sh", title: "Tỉ lệ ra tướng theo giá ở cấp hiện tại" }, odds.map((o, i) => h("span", { style: `color:${COST_COL[i + 1]}` }, h("i"), `${o}%`))),
+          h("button", { class: `g-rbtn ${p.locked ? "on" : ""}`, type: "button", disabled: !planning, title: p.locked ? "Mở khoá cửa hàng" : "Khoá cửa hàng", onclick: () => { M.toggleLock(m, p); refresh(); } }, icon(p.locked ? "lock" : "unlock")),
+          h("button", { class: "g-rbtn", type: "button", title: "Đóng cửa hàng", onclick: () => { shopOpen = false; refresh(); } }, icon("close"))));
+      renderTop();
     }
 
     function act(err: string | null, sound: string) {
@@ -575,20 +631,22 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       view.dropHex = hx && hx.y >= 4 ? hx : null;
       view.dropBench = view.dropHex ? -1 : view.benchAt(px, py);
       const over = overShop(e.clientX, e.clientY);
-      sellZone.classList.remove("hidden");
       const o = me().units.find((x) => x.uid === press!.uid);
-      sellZone.textContent = o ? `Bán ${arenaUnit(o.unitId)!.name}: +${M.sellValue(o)} vàng` : "";
-      sellZone.classList.toggle("on", over);
+      for (const z of [sellL, sellR]) {
+        z.classList.remove("hidden");
+        z.replaceChildren(icon("trash"), o ? `+${M.sellValue(o)}` : "");
+        z.classList.toggle("on", over);
+      }
     });
-    // bán khi thả vào HÀNG THẺ TƯỚNG (lúc cửa hàng mở) hoặc vào ô "Thả vào đây để bán" — không lấy cả khung cửa hàng
-    // (ở điện thoại khung cửa hàng phủ cả màn hình: lấy khung là kéo đổi chỗ cũng bị bán)
+    // bán: thả vào HÀNG THẺ TƯỚNG (cửa hàng đang mở) hoặc vào thùng rác ở hai góc dưới
     const inRect = (el: Element | null, cx: number, cy: number) => { if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && cx > r.left && cx < r.right && cy > r.top && cy < r.bottom; };
-    const overShop = (cx: number, cy: number) => (!shop.classList.contains("mini") && inRect(shop.querySelector(".tf-shop-row"), cx, cy)) || (!sellZone.classList.contains("hidden") && inRect(sellZone, cx, cy));
+    const inCircle = (z: HTMLElement, cx: number, cy: number) => { const r = z.getBoundingClientRect(); if (!r.width) return false; const ox = z.classList.contains("l") ? r.left : r.right; return Math.hypot(cx - ox, cy - r.bottom) < r.width * 0.64; };
+    const overShop = (cx: number, cy: number) => (!shop.hidden && inRect(shop.querySelector(".g-cards"), cx, cy)) || inCircle(sellL, cx, cy) || inCircle(sellR, cx, cy);
     view.cv.addEventListener("pointerup", (e) => {
       const pr = press;
       press = null;
       const sellDrop = !!view.drag && overShop(e.clientX, e.clientY);
-      sellZone.classList.add("hidden");
+      sellL.classList.add("hidden"); sellR.classList.add("hidden");
       if (!pr) return;
       const p = me();
       const o = p.units.find((x) => x.uid === pr.uid);
@@ -812,16 +870,19 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     // ----- thống kê sát thương
     function renderDmg() {
       dmg.classList.toggle("hidden", !dmgOpen);
+      players.hidden = shopShown() || dmgOpen;
       if (!dmgOpen) return;
       const b = battle ?? lastBattle;
       if (!b) { dmg.replaceChildren(h("div", { class: "muted" }, "Chưa có trận nào.")); return; }
       const val = (f: Fighter) => (dmgTab === "dealt" ? f.dealt : dmgTab === "taken" ? f.taken : f.healed + f.shielded);
       const list = b.fighters.filter((f) => f.side === 0 && !f.decoy).sort((a, c) => val(c) - val(a));
       const max = Math.max(1, ...list.map(val));
+      const TABS = [["dealt", "sword", "Sát thương gây ra"], ["taken", "shield", "Sát thương nhận vào"], ["healed", "heart", "Hồi máu / khiên"]] as const;
       dmg.replaceChildren(
-        h("div", { class: "tabs" }, ([["dealt", "Gây ra"], ["taken", "Nhận vào"], ["healed", "Hồi / khiên"]] as const).map(([k, n]) => h("button", { class: dmgTab === k ? "on" : "", type: "button", onclick: () => { dmgTab = k; renderDmg(); } }, n))),
-        ...list.map((f) => h("div", { class: `row ${f.alive ? "" : "dead"}` }, h("img", { src: view.portrait(f.unit.id), alt: "" }),
-          h("div", { class: "bar" }, h("i", { style: `width:${(val(f) / max) * 100}%` }), h("span", null, f.unit.name)), h("b", null, fmt(val(f))))));
+        h("div", { class: "hd" }, TABS.find((t) => t[0] === dmgTab)![2]),
+        ...list.map((f) => h("div", { class: `row ${f.alive ? "" : "dead"} ${dmgTab}` }, h("img", { src: view.portrait(f.unit.id), alt: "", title: f.unit.name }),
+          h("div", { class: "v" }, h("b", null, fmt(val(f))), h("div", { class: "bar" }, h("i", { style: `width:${(val(f) / max) * 100}%` }))))),
+        h("div", { class: "tabs" }, TABS.map(([k, ic, n]) => h("button", { class: dmgTab === k ? "on" : "", type: "button", title: n, onclick: () => { dmgTab = k; renderDmg(); } }, icon(ic)))));
     }
 
     // ----- vòng lặp

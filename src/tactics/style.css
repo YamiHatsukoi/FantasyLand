@@ -40,7 +40,7 @@
    Như TFT: khung tối, máu dày chia vạch mỗi 300 máu (--tk), khiên trắng nối sau máu, năng lượng tách riêng
    bên dưới; khung đổi màu theo sao (đồng / bạc / vàng / lăng kính). */
 .tf-hud3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; --u: 70px; }
-.tf-uhud { position: absolute; left: 0; top: 0; width: calc(var(--u) * .7); margin-left: calc(var(--u) * -.35); margin-top: -14px; will-change: transform; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
+.tf-uhud { position: absolute; left: 0; top: 0; width: calc(var(--u) * .7); margin-left: calc(var(--u) * -.35); margin-top: -2px; will-change: transform; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
 .tf-uhud .hp { position: relative; height: max(7px, calc(var(--u) * .11)); background: #16110c; border: 2px solid #8a5a32; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px #000; }
 .tf-uhud .hp .v { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(180deg, #a6f58a 0%, #5ad04a 45%, #2e9a2e 100%); transition: width .15s; }
 .tf-uhud.foe .hp .v { background: linear-gradient(180deg, #ffa090 0%, #ea4a3e 45%, #a82222 100%); }

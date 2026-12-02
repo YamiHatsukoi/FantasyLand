@@ -171,9 +171,11 @@ export class TacticsView {
 
   // ------------------------------------------------------------ kích thước, camera
   /** Khoảng che bởi giao diện (px): camera đóng khung sân trong phần còn trống. */
-  insets = { top: 0, bottom: 0 };
+  insets: { top: number; bottom: number; side?: number } = { top: 0, bottom: 0 };
   /** Xem thử sân (cửa hàng sân): máy quay lùi xa, nhìn thấp hơn để thấy cả cảnh quanh sân. */
   preview = false;
+  /** Cửa hàng mở: máy quay chỉ đóng khung nửa sân mình + hàng chờ. */
+  focusMine = false;
   resize(w: number, h: number) {
     this.w = Math.max(1, w); this.h = Math.max(1, h);
     this.renderer.setSize(this.w, this.h, false);
@@ -184,13 +186,17 @@ export class TacticsView {
     // đủ chỗ cho bàn cờ + hai hàng chờ: chiều ngang ~14 đv, chiều dọc ~19 đv
     const vfov = (this.camera.fov * Math.PI) / 180;
     const k = availH / this.h; // phần chiều cao còn trống
-    const needW = BOARD_W + HEX * 0.5, needH = BENCH_Z * 2 + BENCH_SP;
-    const dW = needW / 2 / (Math.tan(vfov / 2) * (this.w / this.h));
+    // focusMine (cửa hàng đang mở): chỉ đóng khung nửa sân của mình + hàng chờ, vừa phần dưới hàng thẻ
+    const zMin = this.focusMine ? -HEX * 0.7 : -(BENCH_Z + BENCH_SP * 0.5), zMax = BENCH_Z + BENCH_SP * 0.5;
+    const needW = BOARD_W + HEX * 0.5, needH = zMax - zMin;
+    // chừa hai bên cho nút tròn ở góc dưới (hàng chờ không bị nút che)
+    const effW = Math.max(120, this.w - 2 * (this.insets.side ?? 0));
+    const dW = needW / 2 / (Math.tan(vfov / 2) * (effW / this.h));
     const dH = needH / 2 / (Math.tan(vfov / 2) * k);
-    const dist0 = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * 0.74) * (aspect < 1.2 ? 1.04 : 1);
+    const dist0 = Math.max(dW * (this.w < this.h ? 1.02 : 0.86), dH * (this.focusMine ? 0.95 : 0.74)) * (aspect < 1.2 ? 1.04 : 1);
     const pitch = this.preview ? 0.72 : 0.84; // ~48° nhìn xuống (xem thử sân: ~36°)
     const dist = dist0 * (this.preview ? 1.4 : 1);
-    this.camLook.set(0, 0, HEX * 1.25);
+    this.camLook.set(0, 0, this.focusMine ? (zMin + zMax) / 2 + HEX * 0.35 : HEX * 1.25);
     this.camBase.set(0, Math.sin(pitch) * dist, this.camLook.z + Math.cos(pitch) * dist);
     this.camera.position.copy(this.camBase);
     this.camera.lookAt(this.camLook);
@@ -222,6 +228,8 @@ export class TacticsView {
     return -1;
   }
   /** Toạ độ màn hình của một điểm thế giới. */
+  /** Toạ độ màn hình (px trong khung vẽ) của mép TRÊN hàng ô `y` (cột giữa). */
+  rowTopY(y: number): number { const p = hexPos(3, y); p.z -= HEX * 0.5; return this.project(p).y; }
   project(v: THREE.Vector3): { x: number; y: number; vis: boolean } {
     const p = v.clone().project(this.camera);
     return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h, vis: p.z < 1 };
@@ -272,7 +280,7 @@ export class TacticsView {
     const u = arenaUnit(s.unitId)!;
     // số sao thể hiện bằng màu khung thanh máu (đồng / bạc / vàng / lăng kính) và cỡ tướng, không vẽ dãy sao
     s.hud.className = `tf-uhud ${enemy ? "foe" : "ally"} c${u.cost} s${s.star}`;
-    s.hud.innerHTML = `<div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
+    s.hud.innerHTML = `<b class="lvc"></b><div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
     s.els = { hp: s.hud.querySelector(".hp .v") as HTMLElement, sh: s.hud.querySelector(".hp .sh") as HTMLElement, mp: s.hud.querySelector(".mp i") as HTMLElement, its: s.hud.querySelector(".its") as HTMLElement };
     s.hpW = s.shW = s.mpW = -1; s.itemSig = undefined;
   }
@@ -595,7 +603,8 @@ export class TacticsView {
       const moving = Math.hypot(p.x - s.px, p.z - s.pz) > 0.05;
       s.px += (p.x - s.px) * k; s.pz += (p.z - s.pz) * k;
       const lifted = this.drag && key === `p:${this.drag.uid}` ? 0.9 : 0;
-      s.actor.update(dt, { x: s.px, y: lifted, z: s.pz, yaw: enemy ? 0 : Math.PI, camYaw: 0, moving: moving && !lifted });
+      // lúc xếp đội tướng quay mặt về phía người chơi (như TFT); vào trận mới quay về phía địch
+      s.actor.update(dt, { x: s.px, y: lifted, z: s.pz, yaw: 0, camYaw: 0, moving: moving && !lifted });
       s.hud.classList.toggle("sel", this.selected === u.uid && !enemy);
       s.hud.classList.toggle("tgt", this.itemTarget === u.uid && !enemy);
       const sig = u.items.join(",");
@@ -641,8 +650,9 @@ export class TacticsView {
       if (hpW !== s.hpW) { s.hpW = hpW; E.hp.style.width = `${hpW}%`; E.sh.style.left = `${hpW}%`; }
       if (shW !== s.shW) { s.shW = shW; E.sh.style.width = `${shW}%`; }
       // vạch chia mỗi 300 máu như TFT: tướng trâu nhìn là biết
-      const tkW = Math.round((300 / tot) * 1000) / 10;
-      if (tkW !== s.tkW) { s.tkW = tkW; s.hud.style.setProperty("--tk", `${tkW}%`); }
+      // vạch mảnh mỗi 100 máu, vạch đậm mỗi 1000 máu (như TFT): nhìn số vạch là biết tướng trâu hay giòn
+      const tkW = Math.round((100 / tot) * 10000) / 100;
+      if (tkW !== s.tkW) { s.tkW = tkW; s.hud.style.setProperty("--tk", `${tkW}%`); s.hud.style.setProperty("--tk10", `${Math.round((1000 / tot) * 10000) / 100}%`); }
       if (mpW !== s.mpW) { s.mpW = mpW; E.mp.style.width = `${mpW}%`; }
       const disp = f.alive ? "" : "none";
       if (s.hud.style.display !== disp) s.hud.style.display = disp;
@@ -667,9 +677,12 @@ export class TacticsView {
         if (s.aura.visible && Math.random() < 0.05) this.fx.rise(new THREE.Vector3(s.px, 0.1, s.pz), s.star >= 4 ? "arcane" : "light", 1, 0.5, 1.4, 0.1);
       }
       if (s.hud.style.display === "none") continue;
-      const c = this.project(new THREE.Vector3(s.px, s.actor.height * 1.08 + 0.75 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
+      // đỉnh đầu + chừa tóc / mũ;
+      // cả cụm thanh máu + trang bị nằm trọn PHÍA TRÊN điểm này (translateY(-100%)), không đè lên đầu
+      const hTop = s.actor.height * 1.1 + 0.25, lift = this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0;
+      const c = this.project(new THREE.Vector3(s.px, hTop + 0.3 + lift, s.pz));
       const x = Math.round(c.x), y = Math.round(c.y);
-      if (x !== s.lastX || y !== s.lastY) { s.lastX = x; s.lastY = y; s.hud.style.transform = `translate(${x}px, ${y}px)`; }
+      if (x !== s.lastX || y !== s.lastY) { s.lastX = x; s.lastY = y; s.hud.style.transform = `translate(${x}px, ${y}px) translateY(-100%)`; }
     }
   }
 
