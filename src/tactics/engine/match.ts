@@ -248,13 +248,16 @@ export function newMatch(o: NewMatchOpts): MatchState {
 
 /**
  * Độ khó của 7 máy (thang 0–100) ở một bậc xếp hạng: trung bình tăng dần từ ~8 (thấp nhất) tới ~93
- * (cao nhất), mỗi máy lệch ngẫu nhiên quanh đó (phân bố hình chuông, độ lệch ~15) nên trận nào
- * cũng có máy giỏi máy dở. Sắp xếp giảm dần.
+ * (cao nhất), mỗi máy lệch ngẫu nhiên quanh đó (phân bố hình chuông, độ lệch ~15), và luôn có 1–2 máy
+ * nổi bật cao hơn mặt bằng ~32–44 điểm. Sắp xếp giảm dần.
  */
 export function cpuDiffs(step: number, r: () => number): number[] {
   const mean = 8 + 85 * Math.pow(Math.min(1, step / 119), 0.9);
-  return Array.from({ length: PLAYERS - 1 }, () => Math.round(Math.max(0, Math.min(100, mean + (r() + r() + r() - 1.5) * 30))))
-    .sort((a, b) => b - a);
+  const out = Array.from({ length: PLAYERS - 1 }, () => mean + (r() + r() + r() - 1.5) * 30);
+  // luôn có 1–2 tay chơi nổi bật cao hơn mặt bằng ~32–44 điểm (rank thấp nhất: tầm 40–50)
+  const stars = r() < 0.5 ? 1 : 2;
+  for (let i = 0; i < stars; i++) out[i] = Math.max(out[i], mean + 32 + r() * 12);
+  return out.map((d) => Math.round(Math.max(0, Math.min(100, d)))).sort((a, b) => b - a);
 }
 export const gradeOfDiff = (d: number): CpuGrade => (d >= 70 ? "strong" : d >= 30 ? "normal" : "weak");
 /** Mức chơi 0..1 theo độ khó (mua đúng tướng, xoay cửa hàng, đặt tướng). */
