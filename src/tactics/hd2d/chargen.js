@@ -1,4 +1,5 @@
-// Chép nguyên từ 100-Dungeons/hd2d/chargen.js (2026-12-02), không sửa.
+// Chép từ 100-Dungeons/hd2d/chargen.js (2026-12-02), cập nhật theo bản C# trong project Unity (UnityProject/100/Assets/_Game/Characters/CharGen: Hair, Head, CharGen, Looks, Prim).
+// (UnityProject/100/Assets/_Game/Characters/CharGen: Head.cs, Hair.cs, CharGen.cs, Looks.cs, Raster.cs).
 // =====================================================================
 //  chargen.js — gen asset nhân vật kiểu EthrA (không phụ thuộc Three.js)
 //
@@ -241,13 +242,15 @@
   // ---------------------------------------------------------------
   //  Raster một mảnh ở góc k → bộ đệm chỉ số
   // ---------------------------------------------------------------
+  // gốc tia đặt xa (ZO) để sinh vật rất to không bị cắt phần gần máy; độ sâu trả về vẫn là z nhìn
+  const ZO = 60;
   function rasterPart(part, k, cell, tau = null) {
     const W = cell.w, H = cell.h, N = W * H;
     const buf = { g: new Int8Array(N).fill(-1), t: new Uint8Array(N), z: new Float32Array(N).fill(-1e9), id: new Int16Array(N).fill(-1) };
     const M = viewMat(k, tau), Mt = tr(M), dV = mv(Mt, [0, 0, -1]);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const vx = (i + 0.5 - cell.px) / PPU, vy = (cell.py - j - 0.5) / PPU;
-      const o = mv(Mt, [vx, vy, 5]);
+      const o = mv(Mt, [vx, vy, ZO]);
       let best = Infinity, bp = -1, bx = null, inner = false;
       part.prims.forEach((p, pi) => {
         const h = hitPrim(p, o, dV);
@@ -265,6 +268,7 @@
       const p = part.prims[bp];
       let n = primNormal(p, bx);
       if (inner) n = scl(n, -1);
+      if (part.noCap && n[1] > 0.6) continue;     // bỏ mặt nắp trên (váy) → lộ thân áo phía sau, không thấy mặt trên hình thang
       const nv = mv(M, n);
       let g = p.g, tb = p.bias, tone = null;
       const ov = part.decal ? part.decal(bx, n, p) : null;
@@ -277,7 +281,7 @@
       }
       const idx = j * W + i;
       if (GI[g] === undefined) throw new Error('nhóm màu lạ: ' + g);
-      buf.g[idx] = GI[g]; buf.t[idx] = tone; buf.z[idx] = 5 - best; buf.id[idx] = bp;
+      buf.g[idx] = GI[g]; buf.t[idx] = tone; buf.z[idx] = ZO - best; buf.id[idx] = bp;
     }
     return { buf, M };
   }
@@ -330,12 +334,13 @@
     child:  { thigh: 0.242, shin: 0.191, hipW: 0.14,  waistW: 0.16, chestW: 0.165, shoulderX: 0.215, torsoH: 0.31, armUp: 0.17, armLow: 0.11, limbR: 0.055, headR: 0.215, bust: 0, female: false },
     male:   { thigh: 0.383, shin: 0.28,  hipW: 0.17,  waistW: 0.19, chestW: 0.195, shoulderX: 0.258, torsoH: 0.425, armUp: 0.24, armLow: 0.14, limbR: 0.068, headR: 0.245, bust: 0, female: false },
     female: { thigh: 0.37, shin: 0.268,  hipW: 0.175, waistW: 0.155, chestW: 0.178, shoulderX: 0.235, torsoH: 0.40, armUp: 0.23, armLow: 0.13, limbR: 0.06,  headR: 0.23,  bust: 1, female: true },
-    // KHỔNG LỒ (trùm: Vua Goblin, người dùng chốt 2026-10-11 "to béo, khổng lồ"): cao ~2.7 đv, vẫn vẽ đúng 32 px/đv (không phóng sprite);
-    // chân ngắn mập, bụng phệ (belly), vai u, tay to dài gần chạm gối, đầu to
-    giant:  { thigh: 0.5,  shin: 0.4,    hipW: 0.4,   waistW: 0.52,  chestW: 0.46,  shoulderX: 0.66,  torsoH: 0.86, armUp: 0.5,  armLow: 0.4,  limbR: 0.155, headR: 0.48,  bust: 0, female: false, belly: 1 },
+    // VẠM VỠ (muscle: khối cơ ngực / bụng / vai / bắp tay / đùi): orc cao hơn người ~1/4, vai ngực rộng;
+    // khổng lồ (Vua Goblin): chân dài, thân cao vai rộng hình chữ V, eo thon hơn ngực, đầu nhỏ so với thân
+    orc:    { thigh: 0.46, shin: 0.35,   hipW: 0.21,  waistW: 0.25,  chestW: 0.31,  shoulderX: 0.37,  torsoH: 0.58, armUp: 0.31, armLow: 0.22, limbR: 0.095, headR: 0.255, bust: 0, female: false, muscle: 1 },
+    giant:  { thigh: 0.63, shin: 0.51,   hipW: 0.29,  waistW: 0.36,  chestW: 0.5,   shoulderX: 0.58,  torsoH: 1.06, armUp: 0.5,  armLow: 0.4,  limbR: 0.15,  headR: 0.27,  bust: 0, female: false, muscle: 1 },
   };
   function dims(body) {
-    const b = { ...BODIES[body] };
+    const b = { ...(BODIES[body] || BODIES.male) };
     b.hipsY = b.thigh + b.shin + 0.03;
     b.hc = b.headR * 0.95;                     // tâm đầu tính từ khớp cổ
     return b;
@@ -363,11 +368,12 @@
     // váy / áo choàng dáng chữ A: miệng trên ôm hông, đáy loe; yBot = mép dưới, wb = nửa bề ngang đáy (theo hipW)
     const aLine = (yBot, wb, tag, g) => {
       const yTop = 0.04, hy = (yTop - yBot) / 2, hx = B.hipW * wb;
-      return E([0, yTop - hy, 0], [hx, hy, B.hipW * wb * 0.82], g, { tag, box: 0.035, taper: Math.min(1, lowW * 1.06 / hx) });
+      // bo góc lớn: mặt trên hộp thang bo tròn → không thấy mặt phẳng hình thang khi nhìn từ trên xuống, váy hoà vào eo như vải
+      return E([0, yTop - hy, 0], [hx, hy, B.hipW * wb * 0.82], g, { tag, box: Math.min(0.13, hy * 0.62), taper: Math.min(1, lowW * 1.06 / hx) });
     };
     const pleat = (p, y) => { const u = Math.atan2(p[0], p[2]) / (Math.PI * 2) * 14; return (u - Math.floor(u)) < 0.16 && y < -0.08 ? -0.3 : 0; };
     // vạt áo / lưng quần che đầu hai ống chân ở hông (s: lớp ngoài to hơn chút để không chồng khít lớp trong)
-    const hem = (g, s = 1, tag = 'hem') => E([0, -T * 0.02, 0], [lowW * 1.08 * s, T * 0.12 * s, B.chestW * 0.72 * s], g, { tag, box: 0.03 });
+    const hem = (g, s = 1, tag = 'hem') => E([0, -T * 0.02, 0], [lowW * 1.08 * s, T * 0.12 * s, B.chestW * 0.72 * s], g, { tag, box: T * 0.11 * s });   // bo gần hết bề dày → mép vạt tròn
     // khối ôm đầu (mũ): cùng dáng sọ, to hơn mũ tóc
     const R = B.headR, hc = B.hc, H = [0, hc, 0];
     const at = (x, y, z) => [x * R, hc + y * R, z * R];
@@ -440,6 +446,8 @@
           if (o.belt && y > T * 0.1 && y < T * 0.19) return (F && ax < 0.022) ? { g: 'accent', m: 1 } : { g: o.belt, tb: -0.15 };
           if (o.sash && y > T * 0.06 && y < T * 0.22) return { g: o.sash, tb: frc(y * 40) < 0.2 ? -0.2 : 0 };
           if (o.bare) {     // cởi trần: chỉ có dây đeo chéo / đai
+            // thân hở vẫn có thể mang một dải áo ngang ngực (chest.from … chest.to, theo chiều cao thân)
+            if (o.chest && y > T * (o.chest.from ?? 0.2) && y < T * (o.chest.to ?? 9)) return paint(o.chest.mat || 'plate', o.chest.g || G, p, n, F ? 0.1 : -0.04);
             if (o.front === 'strap' && Math.abs(n[2]) > 0.3) { const xl = -B.chestW * 0.75 + (y - T * 0.13) / (T * 0.85) * B.chestW * 1.5; if (Math.abs(p[0] - (n[2] > 0 ? xl : -xl)) < 0.028 && y < T * 0.98 && y > T * 0.13) return { g: o.strapG || 'leather' }; }
             return y < T * 0.06 ? main(p, n) : null;
           }
@@ -497,9 +505,9 @@
         }
         if (part === 'upperArm' && pd) {
           if (pd.size === 'small') out.push(E([0, -0.015, 0], [lr * 1.75, lr * 1.3, lr * 1.65], PG, { tag: 'pauldron', bias: 0.05 }));
-          else if (pd.size === 'layer') out.push(E([0, -B.armUp * 0.26, 0], [lr * 1.75, B.armUp * 0.34, lr * 1.6], PG, { tag: 'pauldron', bias: 0.05, box: lr * 0.25, taper: 0.7 }));
+          else if (pd.size === 'layer') out.push(E([0, -B.armUp * 0.26, 0], [lr * 1.75, B.armUp * 0.34, lr * 1.6], PG, { tag: 'pauldron', bias: 0.05, box: Math.min(lr * 1.5, B.armUp * 0.3), taper: 0.7 }));
           else {
-            out.push(E([0, -0.01, 0], [lr * 2.1, lr * 1.5, lr * 1.95], PG, { tag: 'pauldron', bias: 0.05, box: lr * 0.6 }));
+            out.push(E([0, -0.01, 0], [lr * 2.1, lr * 1.5, lr * 1.95], PG, { tag: 'pauldron', bias: 0.05, box: lr * 1.4 }));
             if (pd.size === 'spike') out.push(E([lr * 0.2, lr * 2.0, 0], [lr * 0.6, lr * 1.2, lr * 0.6], PG, { tag: 'pauldron', box: lr * 0.12, taper: 0.08, rot: [0, 0, 0.35] }));
           }
         }
@@ -552,7 +560,7 @@
       };
       const extra = part => {
         if (part === 'torso') return [hem(G, 1.0, 'legsHem')];
-        if (part === 'shin' && o.knee) return [E([0, -0.01, lg * 0.35], [lg * 1.15, lg * 0.85, lg * 0.75], o.knee.g || G, { tag: 'knee', box: lg * 0.4 })];
+        if (part === 'shin' && o.knee) return [E([0, -0.01, lg * 0.35], [lg * 1.15, lg * 0.85, lg * 0.75], o.knee.g || G, { tag: 'knee', box: lg * 0.7 })];
         if (part === 'skirt' && sk) {
           const pr = aLine(-leg * sk.len, sk.w || 1.5, 'skirtL', sk.g || G);
           if (sk.slit) pr.clip = q2 => !(q2[2] > 0 && Math.abs(q2[0]) < B.hipW * 0.22 && q2[1] < -leg * 0.25);
@@ -585,8 +593,8 @@
       };
       const extra = part => {
         const out = [];
-        if (part === 'foreArm' && o.cuff) out.push(E([0, -B.armLow * (1 - ln) - 0.012, 0], [lr * 1.2, B.armLow * 0.13, lr * 1.14], G, { tag: 'cuff', box: lr * 0.4 }));
-        if (part === 'upperArm' && o.upper) out.push(E([0, -B.armUp + 0.01, -lr * 0.35], [lr * 0.95, lr * 0.8, lr * 0.75], G, { tag: 'cop', box: lr * 0.3 }));
+        if (part === 'foreArm' && o.cuff) out.push(E([0, -B.armLow * (1 - ln) - 0.012, 0], [lr * 1.2, B.armLow * 0.13, lr * 1.14], G, { tag: 'cuff', box: Math.min(lr * 1.1, B.armLow * 0.125) }));
+        if (part === 'upperArm' && o.upper) out.push(E([0, -B.armUp + 0.01, -lr * 0.35], [lr * 0.95, lr * 0.8, lr * 0.75], G, { tag: 'cop', box: lr * 0.7 }));
         return out;
       };
       return { slot: 'hands', decal, extra };
@@ -616,9 +624,9 @@
         const out = [];
         if (part !== 'shin') return out;
         const top = -B.shin * (1 - h);
-        if (o.knee) out.push(E([0, -0.01, lg * 0.35], [lg * 1.12, lg * 0.82, lg * 0.72], G, { tag: 'knee2', box: lg * 0.4 }));
-        if (o.fold) out.push(E([0, top - 0.012, 0], [lg * 1.1, 0.024, lg * 1.04], o.fold, { tag: 'fold', box: 0.015 }));
-        if (o.fur) out.push(E([0, top - 0.01, 0], [lg * 1.22, 0.035, lg * 1.16], o.fur, { tag: 'furTop', box: 0.025 }));
+        if (o.knee) out.push(E([0, -0.01, lg * 0.35], [lg * 1.12, lg * 0.82, lg * 0.72], G, { tag: 'knee2', box: lg * 0.68 }));
+        if (o.fold) out.push(E([0, top - 0.012, 0], [lg * 1.1, 0.026, lg * 1.04], o.fold, { tag: 'fold' }));
+        if (o.fur) out.push(E([0, top - 0.01, 0], [lg * 1.22, 0.038, lg * 1.16], o.fur, { tag: 'furTop' }));
         return out;
       };
       return { slot: 'feet', decal, extra };
@@ -767,7 +775,7 @@
         extra(part) {
           if (part === 'torso') return [hem('metal', 1.07, 'torsoHem')];
           if (part === 'upperArm') return [
-            E([0, -0.01, 0], [lr * 2.1, lr * 1.5, lr * 1.95], 'metal', { tag: 'pauldron', bias: 0.05, box: lr * 0.6 }),
+            E([0, -0.01, 0], [lr * 2.1, lr * 1.5, lr * 1.95], 'metal', { tag: 'pauldron', bias: 0.05, box: lr * 1.4 }),
           ];
           return [];
         },
@@ -839,6 +847,26 @@
         },
         extra: part => part === 'skirt' ? [aLine(-leg * 0.36, 1.3, 'skirtL', 'cloth2')] : [],
       },
+      skirtMini: { slot: 'legs', skirt: true,    // váy ngắn + tất trắng tới giữa đùi
+        decal(part, p, n, pr) {
+          const y = p[1];
+          if (part === 'skirt') return y < -leg * 0.3 ? { g: 'white' } : { g: 'cloth2', tb: pleat(p, y) };
+          if (part === 'thigh') return y < -B.thigh * 0.45 ? { g: 'white' } : null;
+          if (part === 'shin') return pr.tag === 'foot' ? null : (y > -B.shin * 0.88 ? { g: 'white' } : null);
+          return null;
+        },
+        extra: part => part === 'skirt' ? [aLine(-leg * 0.36, 1.3, 'skirtL', 'cloth2')] : [],
+      },
+      petalMini: { slot: 'legs', skirt: true,    // váy cánh hoa ngắn: xoè rộng, mép cắt lượn như cánh hoa, chân trần
+        decal(part, p, n, pr) {
+          const y = p[1];
+          if (part !== 'skirt') return null;
+          const a = Math.atan2(p[0], p[2]), lobe = Math.abs(Math.sin(a * 4));
+          if (y < -leg * (0.22 + 0.06 * lobe)) return { g: 'inner', tb: -0.1 };
+          return { g: 'cloth2', tb: pleat(p, y) + (y > -leg * 0.05 ? -0.15 : 0) };
+        },
+        extra: part => part === 'skirt' ? [aLine(-leg * 0.3, 1.62, 'skirtL', 'cloth2')] : [],
+      },
       plateLegs: { slot: 'legs',     // quần giáp: đùi thép, ống quyển thép, ốp gối
         decal(part, p, n, pr) {
           if (part === 'torso') return pr.tag !== 'neck' && p[1] < T * 0.07 ? { g: 'cloth2' } : null;
@@ -849,19 +877,20 @@
         },
         extra(part) {
           if (part === 'torso') return [hem('cloth2', 1.0, 'legsHem')];
-          if (part === 'shin') return [E([0, -0.01, lg * 0.35], [lg * 1.15, lg * 0.85, lg * 0.75], 'metal', { tag: 'knee', box: lg * 0.4 })];
+          if (part === 'shin') return [E([0, -0.01, lg * 0.35], [lg * 1.15, lg * 0.85, lg * 0.75], 'metal', { tag: 'knee', box: lg * 0.7 })];
           return [];
         },
       },
       // ================= MŨ =================
-      hood: { slot: 'head',      // mũ trùm vải, khoét mặt, vạt sau gáy
+      hood: { slot: 'head',      // mũ trùm vải, khoét mặt, vạt sau gáy + chóp mũ rủ ra sau
         decal(part, p, n, pr) { const [x, y, z] = q(p); const rim = z > 0.1 && y < 0.5 && Math.abs(x) < 0.85; return { g: 'hatc', tb: rim ? -0.25 : y > 0.7 ? 0.1 : 0 }; },
         extra: part => part === 'head' ? [
           capBox(1.24, 'hatc', 'hood', ([x, y, z]) => y > -1.0 && !(z > 0.15 && y < 0.42 && Math.abs(x) < 0.74)),
           E(at(0, -0.95, -0.62), [R * 0.95, R * 0.5, R * 0.42], 'hatc', { tag: 'hood', box: R * 0.3 }),
+          E(at(0, 0.5, -1.2), [R * 0.27, R * 0.36, R * 0.24], 'hatc', { tag: 'hood', rot: [-1.15, 0, 0] }),
         ] : [],
       },
-      // khăn trùm nhẫn giả (người dùng 2026-10-17: Nhẫn Giả trông quá giống Đạo Tặc): trùm kín đầu + che nửa dưới mặt, chỉ chừa khe mắt;
+      // khăn trùm nhẫn giả: trùm kín đầu + che nửa dưới mặt, chừa khe mắt (khe bao trọn mắt: mắt ở y ≈ -0.26, lông mày ≈ +0.12…+0.25);
       //  băng trán kim loại, nút khăn màu phụ (cloth3 của áo) sau gáy buông hai đuôi dài
       ninjaMask: { slot: 'head',
         decal(part, p, n, pr) {
@@ -870,10 +899,10 @@
           if (pr.tag === 'nmBand') return { g: 'hatc', tb: -0.35 };
           const [x, y, z] = q(p);
           const fold = z > 0.2 && y < -0.1 && (Math.floor((y + 2) * 9) & 1) ? -0.12 : 0;   // nếp quấn ngang trên khăn che mặt
-          return { g: 'hatc', tb: (z > 0.1 && Math.abs(y - 0.12) < 0.3 && Math.abs(x) < 0.8 ? -0.2 : y > 0.7 ? 0.08 : 0) + fold };
+          return { g: 'hatc', tb: (z > 0.1 && Math.abs(y + 0.12) < 0.46 && Math.abs(x) < 0.82 ? -0.2 : y > 0.7 ? 0.08 : 0) + fold };
         },
         extra: part => part === 'head' ? [
-          capBox(1.2, 'hatc', 'nmHood', ([x, y, z]) => y > -1.05 && !(z > 0.15 && y < 0.36 && y > -0.08 && Math.abs(x) < 0.7)),
+          capBox(1.2, 'hatc', 'nmHood', ([x, y, z]) => y > -1.05 && !(z > 0.15 && y < 0.3 && y > -0.54 && Math.abs(x) < 0.74)),
           E(at(0, -0.95, -0.5), [R * 0.85, R * 0.42, R * 0.4], 'hatc', { tag: 'nmHood', box: R * 0.28 }),
           E(at(0, 0.5, 0), [R * SK[0] * 1.2, R * 0.1, R * SK[2] * 1.22], 'hatc', { tag: 'nmBand', box: R * 0.04 }),
           E(at(0, 0.5, 1.12), [R * 0.44, R * 0.15, R * 0.07], 'metal', { tag: 'nmPlate', box: R * 0.03 }),
@@ -881,36 +910,89 @@
           ...[-1, 1].map(sx => E(at(sx * 0.16, 0.0, -1.5), [R * 0.11, R * 0.55, R * 0.045], 'cloth3', { tag: 'nmTail', box: R * 0.03, taper: 0.4, rot: [-0.75, 0, sx * 0.3] })),
         ] : [],
       },
-      leatherCap: { slot: 'head',
+      leatherCap: { slot: 'head',  // mũ da: lưỡi trai mỏng chúc xuống, nút chỏm
         decal(part, p, n, pr) { const [, y] = q(p); return { g: 'leather', tb: y < 0.32 ? -0.3 : (Math.floor(p[0] * 40) % 4 === 0 ? -0.15 : 0.05) }; },
         extra: part => part === 'head' ? [
           capBox(1.17, 'leather', 'cap', ([x, y, z]) => y > (z > 0.3 ? 0.22 : 0.02)),
-          E(at(0, 0.2, 0.98), [R * 0.62, R * 0.07, R * 0.3], 'leather', { tag: 'cap', box: R * 0.04 }),     // lưỡi trai
+          E(at(0, 0.2, 1.0), [R * 0.66, R * 0.06, R * 0.36], 'leather', { tag: 'cap', rot: [0.28, 0, 0] }),     // lưỡi trai
+          E(at(0, 1.17, -0.02), [R * 0.1, R * 0.06, R * 0.1], 'leather', { tag: 'cap' }),                         // nút chỏm
         ] : [],
       },
-      helm: { slot: 'head',      // mũ sắt: ôm má, sống mũi, mào
+      helm: { slot: 'head',      // mũ sắt: vành ngang, ốp má, sống mũi, mào đồng nhiều đốt
         decal(part, p, n, pr) {
           const [x, y, z] = q(p);
-          if (Math.abs(y - 0.48) < 0.06 && z > -0.2) return { g: 'accent', tb: 0 };           // viền đồng ngang trán
+          if (Math.abs(y - 0.48) < 0.06 && z > -0.2) return { g: 'accent' };                                  // viền đồng ngang trán
           if (z > 0 && Math.abs(Math.abs(x) - 0.5) < 0.05 && y > 0.55 && y < 0.62) return { g: 'metal', t: 0 };   // đinh tán
           return { g: 'metal', tb: y > 0.75 ? 0.1 : -0.05 };
         },
         extra: part => part === 'head' ? [
           capBox(1.2, 'metal', 'helm', ([x, y, z]) => y > -0.62 && !(z > 0.2 && y < 0.42 && Math.abs(x) < 0.6)),
           E(at(0, 0.1, 1.08), [R * 0.07, R * 0.36, R * 0.06], 'metal', { tag: 'helm', box: R * 0.03 }),
-          E(at(0, 1.12, -0.05), [R * 0.09, R * 0.14, R * 0.85], 'accent', { tag: 'helm', box: R * 0.05 }),
+          E(at(0, 0.3, 0), [R * SK[0] * 1.23, R * 0.075, R * SK[2] * 1.25], 'metal', { tag: 'helm' }),
+          E(at(-0.98, -0.2, 0.2), [R * 0.13, R * 0.42, R * 0.4], 'metal', { tag: 'helm', rot: [0, 0, 0.12] }),
+          E(at(0.98, -0.2, 0.2), [R * 0.13, R * 0.42, R * 0.4], 'metal', { tag: 'helm', rot: [0, 0, -0.12] }),
+          E(at(0, 1.2, 0.62), [R * 0.09, R * 0.1, R * 0.2], 'accent', { tag: 'helm' }),
+          E(at(0, 1.3, 0.12), [R * 0.09, R * 0.14, R * 0.26], 'accent', { tag: 'helm' }),
+          E(at(0, 1.28, -0.4), [R * 0.09, R * 0.14, R * 0.26], 'accent', { tag: 'helm' }),
+          E(at(0, 1.1, -0.82), [R * 0.09, R * 0.12, R * 0.22], 'accent', { tag: 'helm' }),
         ] : [],
       },
-      wizardHat: { slot: 'head',   // nón phù thuỷ: vành rộng, chóp nhọn ngả ra sau, dải màu vàng
-        decal(part, p, n, pr) {
-          if (pr.tag === 'whatband') return { g: 'accent' };
-          return { g: 'hatc', tb: pr.tag === 'whatbrim' && n[1] < 0 ? -0.3 : 0 };
+      // MŨ NHỌN pháp sư: vành thấu kính mỏng hơi rủ + thân mũ gồm nhiều đoạn elip nối theo đường cong, nhỏ dần,
+      // đầu mũ gập xuống về phía sau + đai thắt có khoá
+      wizardHat: { slot: 'head',
+        decal: (part, p, n, pr) => pr.tag === 'whatband' ? { g: 'accent' } : pr.tag === 'whatbuckle' ? { g: 'metal', tb: 0.2 } : { g: 'hatc', tb: pr.tag === 'whatbrim' && n[1] < 0 ? -0.3 : pr.tag === 'whatcone1' ? -0.1 : 0 },
+        extra(part) {
+          if (part !== 'head') return [];
+          const rim = [0.07, 0, 0], N = 8;
+          const l = [
+            E(at(0, 0.7, 0.02), [R * 1.55, R * 0.085, R * 1.45], 'hatc', { tag: 'whatbrim', rot: rim }),
+            E(at(0, 0.63, 0.02), [R * 1.28, R * 0.07, R * 1.2], 'hatc', { tag: 'whatbrim', rot: rim }),
+          ];
+          for (let i = 0; i < N; i++) {
+            const t = i / (N - 1), x = 0.1 * t * t, y = 0.84 + 1.7 * t - 0.9 * t * t * t, z = -0.04 - 1.05 * Math.pow(t, 2.2);
+            const dx = 0.2 * t, dy = 1.7 - 2.7 * t * t, dz = -2.31 * Math.pow(t, 1.2), len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            const r = 0.82 * Math.pow(1 - t, 0.9) + 0.07, hl = 0.34;
+            l.push(E(at(x, y, z), [R * r, R * hl, R * r * 0.95], 'hatc', { tag: 'whatcone' + (i % 2), rot: [Math.asin(dz / len), 0, Math.atan2(-dx, dy)] }));
+          }
+          l.push(E(at(0, 0.86, -0.02), [R * 0.86, R * 0.1, R * 0.8], 'accent', { tag: 'whatband' }));
+          l.push(E(at(0, 0.86, 0.79), [R * 0.17, R * 0.14, R * 0.05], 'metal', { tag: 'whatbuckle', box: R * 0.03 }));
+          return l;
         },
+      },
+      // mũ phân cá voi: đống phân xoắn ba tầng úp lên đầu, xương cá chĩa ngang, hà bám, cọng rong trên chóp
+      whaleDungHat: { slot: 'head',
+        decal: (part, p, n, pr) => pr.tag === 'wdBone' ? { g: 'white', tb: n[1] < 0 ? -0.2 : 0.1 } : pr.tag === 'wdKelp' ? { g: 'accent', tb: -0.05 }
+          : { g: 'hatc', tb: (n[1] < -0.2 ? -0.3 : 0) + ((Math.floor((p[1] * 6 + Math.atan2(p[0], p[2]) * 0.9) * 2) & 1) ? -0.12 : 0.04) },
         extra: part => part === 'head' ? [
-          E(at(0, 0.72, 0), [R * 1.55, R * 0.07, R * 1.45], 'hatc', { tag: 'whatbrim', box: R * 0.04 }),
-          E(at(0, 1.42, -0.12), [R * 0.78, R * 0.72, R * 0.72], 'hatc', { tag: 'whatcone', box: R * 0.1, taper: 0.08, rot: [-0.3, 0, 0.12] }),
-          E(at(0, 0.86, -0.02), [R * 0.82, R * 0.11, R * 0.76], 'accent', { tag: 'whatband', box: R * 0.05 }),
+          E(at(0, 0.5, 0), [R * SK[0] * 1.08, R * 0.34, R * SK[2] * 1.1], 'hatc', { tag: 'wdT1' }),
+          E(at(0.02, 0.86, -0.02), [R * 0.82, R * 0.3, R * 0.84], 'hatc', { tag: 'wdT2' }),
+          E(at(0.06, 1.16, -0.04), [R * 0.55, R * 0.27, R * 0.56], 'hatc', { tag: 'wdT3' }),
+          E(at(0.12, 1.42, -0.04), [R * 0.26, R * 0.22, R * 0.26], 'hatc', { tag: 'wdT4', taper: 0.5 }),
+          E(at(1.05, 0.62, 0.1), [R * 0.5, R * 0.05, R * 0.05], 'white', { tag: 'wdBone', rot: [0, 0, 0.25] }),
+          E(at(1.18, 0.72, 0.1), [R * 0.04, R * 0.14, R * 0.04], 'white', { tag: 'wdBone' }),
+          E(at(1.36, 0.76, 0.1), [R * 0.04, R * 0.12, R * 0.04], 'white', { tag: 'wdBone' }),
+          E(at(-0.85, 0.58, 0.45), [R * 0.09, R * 0.07, R * 0.09], 'white', { tag: 'wdBone' }),
+          E(at(0.2, 1.68, -0.02), [R * 0.05, R * 0.22, R * 0.05], 'accent', { tag: 'wdKelp', taper: 0.4, rot: [0, 0, -0.3] }),
         ] : [],
+      },
+      // cỏ năm lá cắm chếch trên đỉnh đầu như cái trâm, lá hình tim xoè ngửa, tâm sáng
+      fiveClover: { slot: 'head',
+        decal: (part, p, n, pr) => pr.tag === 'fcHeart' ? { g: 'hatc', tb: 0.45 } : pr.tag === 'fcStem' ? { g: 'hatc', tb: -0.3 } : { g: 'hatc', tb: n[1] > 0.6 ? 0.12 : -0.05 },
+        extra(part) {
+          if (part !== 'head') return [];
+          const l = [
+            E(at(0.18, 1.02, -0.1), [R * 0.05, R * 0.24, R * 0.05], 'hatc', { tag: 'fcStem', rot: [0.1, 0, -0.32] }),
+            E(at(0.28, 1.27, -0.12), [R * 0.09, R * 0.06, R * 0.09], 'hatc', { tag: 'fcHeart' }),
+          ];
+          for (let i = 0; i < 5; i++) {
+            const a = i * Math.PI * 2 / 5 + 0.3, ca = Math.cos(a), sa = Math.sin(a);
+            for (const s of [1, -1]) {
+              const off = 0.1 * s, rr = 0.27;
+              l.push(E(at(0.28 + sa * rr + ca * off, 1.3, -0.12 + ca * rr - sa * off), [R * 0.15, R * 0.035, R * 0.19], 'hatc', { tag: 'fcLeaf', rot: [-0.4 * ca, a + s * 0.32, 0.4 * sa] }));
+            }
+          }
+          return l;
+        },
       },
       // mũ nồi hát rong: nồi mềm lệch một bên, dải viền vàng, lông vũ trắng cắm chếch ra sau
       bardHat: { slot: 'head',
@@ -921,7 +1003,7 @@
         },
         extra: part => part === 'head' ? [
           capBox(1.2, 'hatc', 'bhCap', ([x, y, z]) => y > 0.2),
-          E(at(0.18, 0.86, -0.06), [R * 1.3, R * 0.3, R * 1.18], 'hatc', { tag: 'bhCap', box: R * 0.16, rot: [0.06, 0, -0.2] }),
+          E(at(0.18, 0.86, -0.06), [R * 1.3, R * 0.3, R * 1.18], 'hatc', { tag: 'bhCap', rot: [0.06, 0, -0.2] }),
           E(at(0, 0.6, 0), [R * SK[0] * 1.04, R * 0.13, R * SK[2] * 1.08], 'accent', { tag: 'bhBand', box: R * 0.05 }),
           E(at(-0.62, 1.2, -0.2), [R * 0.26, R * 1.1, R * 0.08], 'white', { tag: 'bhFeather', box: R * 0.06, taper: 0.3, rot: [-0.35, 0, 0.75] }),
         ] : [],
@@ -935,12 +1017,45 @@
           E(at(0, 0.62, 0.97), [R * 0.12, R * 0.1, R * 0.06], 'gem', { tag: 'kcGem' }),
         ] : [],
       },
+      // vương miện linh hồn: vành sáng mảnh trên đỉnh đầu + 5 tia nhọn phía trước + hạt sáng giữa trán
+      soulCrown: { slot: 'head',
+        decal: (part, p, n, pr) => pr.tag === 'scGem' ? { g: 'white', tb: 0.3 } : { g: 'hatc', tb: pr.tag === 'scSpike' ? 0.2 : 0.05, m: 1 },
+        extra: part => part === 'head' ? [
+          E(at(0, 0.72, -0.02), [R * SK[0] * 0.86, R * 0.07, R * SK[2] * 0.9], 'hatc', { tag: 'scBand', box: R * 0.03 }),
+          ...[-0.56, -0.29, 0, 0.29, 0.56].map((x, i) => { const h = [0.13, 0.2, 0.3, 0.2, 0.13][i]; return E(at(x, 0.86 + h * 0.5, Math.sqrt(Math.max(0, 0.8 - x * x)) * 0.9), [R * 0.085, R * h, R * 0.06], 'hatc', { tag: 'scSpike', box: R * 0.015, taper: 0.02 }); }),
+          E(at(0, 0.72, 0.9), [R * 0.1, R * 0.1, R * 0.06], 'white', { tag: 'scGem' }),
+        ] : [],
+      },
       circlet: { slot: 'head',     // vòng trán bạc + đá
         decal: (part, p, n, pr) => pr.tag === 'circletGem' ? { g: 'gem', tb: 0.2 } : { g: 'metal', tb: 0.15 },
         extra: part => part === 'head' ? [
           E(at(0, 0.36, 0), [R * 1.0 * SK[0] * 1.06, R * 0.06, R * 1.0 * SK[2] * 1.1], 'metal', { tag: 'circlet', box: R * 0.03 }),
           E(at(0, 0.36, 0.99), [R * 0.11, R * 0.12, R * 0.07], 'gem', { tag: 'circletGem' }),
         ] : [],
+      },
+      // nhành lá cài bên tóc: năm lá xoè ở phía trên bên phải đầu
+      leafSprig: { slot: 'head',
+        decal: () => ({ g: 'hatc', tb: 0.1 }),
+        extra: part => part === 'head' ? [[0.5, 1.0, 0.28, -0.5], [0.7, 0.9, 0.2, -0.95], [0.32, 1.08, 0.3, -0.15], [0.62, 1.1, 0.12, -0.7], [0.44, 0.84, 0.4, -1.2]]
+          .map(v => E(at(v[0], v[1], v[2]), [R * 0.16, R * 0.42, R * 0.06], 'hatc', { tag: 'lf', taper: 0.3, rot: [0.2, 0, v[3]] })) : [],
+      },
+      // sừng cành cây có lá non: mỗi bên một thân sừng hai đốt, ba nhánh phụ, lá ở đầu nhánh
+      antlers: { slot: 'head',
+        decal: (part, p, n, pr) => pr.tag === 'lf' ? { g: 'hatc', tb: 0.1 } : pr.tag === 'atlGem' ? { g: 'gem', tb: 0.2 } : { g: 'leather', tb: pr.tag === 'atlTine' ? 0.05 : -0.1 },
+        extra(part) {
+          if (part !== 'head') return [];
+          const l = [];
+          for (const sg of [-1, 1]) {
+            l.push(E(at(sg * 0.46, 1.12, -0.02), [R * 0.1, R * 0.44, R * 0.1], 'leather', { tag: 'atl', box: R * 0.03, taper: 0.2, rot: [0, 0, -sg * 0.42] }));
+            l.push(E(at(sg * 0.82, 1.78, -0.06), [R * 0.08, R * 0.46, R * 0.08], 'leather', { tag: 'atl', box: R * 0.025, taper: 0.3, rot: [0, 0, -sg * 0.7] }));
+            l.push(E(at(sg * 0.5, 1.56, 0.04), [R * 0.06, R * 0.32, R * 0.06], 'leather', { tag: 'atlTine', box: R * 0.02, taper: 0.4, rot: [0.1, 0, sg * 0.2] }));
+            l.push(E(at(sg * 1.16, 1.92, -0.02), [R * 0.055, R * 0.3, R * 0.055], 'leather', { tag: 'atlTine', box: R * 0.02, taper: 0.4, rot: [0, 0, -sg * 1.2] }));
+            l.push(E(at(sg * 1.02, 2.3, -0.08), [R * 0.055, R * 0.28, R * 0.055], 'leather', { tag: 'atlTine', box: R * 0.02, taper: 0.5, rot: [0, 0, -sg * 0.3] }));
+            for (const v of [[0.52, 1.84, 0.06, 0.4], [1.44, 2.0, 0.0, -1.3], [1.1, 2.62, -0.08, -0.4], [0.9, 2.2, 0.04, 0.5]])
+              l.push(E(at(sg * v[0], v[1], v[2]), [R * 0.11, R * 0.24, R * 0.045], 'hatc', { tag: 'lf', taper: 0.3, rot: [0.15, 0, sg * v[3]] }));
+          }
+          return l;
+        },
       },
       // ================= GIÁP TAY =================
       bracers: { slot: 'hands',
@@ -957,7 +1072,7 @@
           if (pr.tag === 'hand') return { g: 'metal', tb: -0.1 };
           return p[1] < -B.armLow * 0.3 ? { g: 'metal', tb: (Math.floor(-p[1] * 30) & 1) ? 0.05 : -0.15 } : null;
         },
-        extra: part => part === 'foreArm' ? [E([0, -B.armLow * 0.42, 0], [lr * 1.18, B.armLow * 0.14, lr * 1.12], 'metal', { tag: 'cuff', box: lr * 0.4 })] : [],
+        extra: part => part === 'foreArm' ? [E([0, -B.armLow * 0.42, 0], [lr * 1.18, B.armLow * 0.14, lr * 1.12], 'metal', { tag: 'cuff', box: Math.min(lr * 1.08, B.armLow * 0.135) })] : [],
       },
       gloves: { slot: 'hands',     // găng lụa của pháp sư
         decal(part, p, n, pr) {
@@ -985,7 +1100,7 @@
           if (pr.tag === 'foot') return { g: 'metal', tb: -0.2 };
           return p[1] < -B.shin * 0.05 ? { g: 'metal', tb: (Math.floor(-p[1] * 26) & 1) ? 0.05 : -0.15 } : null;
         },
-        extra: part => part === 'shin' ? [E([0, -0.01, lg * 0.35], [lg * 1.12, lg * 0.82, lg * 0.72], 'metal', { tag: 'knee2', box: lg * 0.4 })] : [],
+        extra: part => part === 'shin' ? [E([0, -0.01, lg * 0.35], [lg * 1.12, lg * 0.82, lg * 0.72], 'metal', { tag: 'knee2', box: lg * 0.68 })] : [],
       },
       swiftShoes: { slot: 'feet',  // giày nhẹ có cánh nhỏ
         decal(part, p, n, pr) {
@@ -1128,7 +1243,7 @@
     long:     { sx: 0.55, y: -1.3, mid: -1.4 },            // quá vai
   };
   const CLEAN = new Set(['slick', 'buzz', 'high', 'crop']);   // mép mái gọn, không tỉa lọn
-  const BACK = { high:-0.36, nape: -0.62, mid: -0.74, long: -1.4 };
+  const BACK = { high: -0.36, nape: -0.62, mid: -0.74, long: -1.4 };
   const HAIR_TAG_LIST = ['hair', 'hairB', 'bun', 'lock', 'spike', 'wave0', 'wave1', 'braid0', 'braid1', 'coil0', 'coil1', 'curl0', 'curl1', 'curl2', 'dread0', 'dread1'];
   // trục Y cục bộ → hướng d (để dựng lọn / gai theo hướng bất kỳ)
   const aim = d => { const l = Math.hypot(d[0], d[1], d[2]); return [Math.asin(d[2] / l), 0, Math.atan2(-d[0], d[1])]; };
@@ -1166,7 +1281,7 @@
         P.e([0, 0.86 - 0.3 * z * z + d[1] * h * 0.5, z + d[2] * h * 0.5], [0.17, h, 0.24], 'hair', 'spike', { rot: aim(d), box: 0.03, taper: 0.25 });
       }
     },
-    pomp(P) { P.e([0, 0.92, 0.42], [0.78, 0.4, 0.58], 'hair', 'lock', { rot: [-0.45, 0, 0], box: 0.25 }); },
+    pomp(P) { P.e([0, 0.92, 0.42], [0.7, 0.44, 0.6], 'hair', 'lock', { rot: [-0.45, 0, 0] }); },
     quiff(P) { P.e([0.05, 0.95, 0.4], [0.6, 0.28, 0.42], 'hair', 'lock', { rot: [-0.6, 0, -0.12], box: 0.2 }); },
     curls(P, [n = 14, r = 0.26, yMin = -0.3, front = 0.35]) {   // các búp xoăn trên mặt mũ tóc
       for (let i = 0, k = 0; k < n && i < n * 5; i++) {
@@ -1178,20 +1293,20 @@
       }
     },
     locks(P, [len = 0.6, x = 0.96, w = 0.2]) {   // hai lọn mai rủ trước vai (nằm ngoài mũ tóc)
-      for (const s of [-1, 1]) P.e([s * x * P.vol, -0.45 - len * 0.5, 0.32], [w, 0.42 + len * 0.5, 0.16], 'hair', 'lock', { rot: [0.1, 0, s * 0.08] });
+      for (const s of [-1, 1]) P.e([s * x * P.vol, -0.45 - len * 0.5, 0.32], [w * 1.2, 0.42 + len * 0.5, 0.2], 'hair', 'lock', { rot: [0.1, 0, s * 0.08] });
     },
     ribbon(P, [x = 0.55, y = 0.85, z = -0.45, s = 1, g = 'inner', ry = 0]) {   // nơ: nút + hai cánh
-      P.e([x, y, z], [0.11 * s, 0.11 * s, 0.1 * s], g, 'ribbonK');
-      for (const k of [-1, 1]) P.e([x + k * 0.22 * s * Math.cos(ry), y + 0.05 * s, z - k * 0.22 * s * Math.sin(ry)], [0.21 * s, 0.15 * s, 0.07 * s], g, 'ribbon', { rot: [0, ry, k * 0.4] });
+      P.e([x, y, z], [0.13 * s, 0.13 * s, 0.12 * s], g, 'ribbonK');
+      for (const k of [-1, 1]) P.e([x + k * 0.22 * s * Math.cos(ry), y + 0.05 * s, z - k * 0.22 * s * Math.sin(ry)], [0.25 * s, 0.18 * s, 0.1 * s], g, 'ribbon', { rot: [0, ry, k * 0.4] });
     },
-    band(P, [y = 0.5, g = 'white', w = 0.09]) {   // băng đô vòng quanh đầu
+    band(P, [y = 0.5, g = 'white', w = 0.17]) {   // băng đô vòng quanh đầu
       const s = P.vol + 0.07;   // cùng dáng mũ tóc, to hơn chút, chỉ giữ một dải ngang
       P.e(SHELL.c, SHELL.r.map(v => v * s), g, 'band', { clip: ([, yy]) => Math.abs(yy - y) < w });
     },
     flower(P, [x = 0, y = 0.55, z = 0.3]) {   // hoa cài bên đầu (mặc định: sát mặt ngoài mũ tóc)
       x = x || SK[0] * P.vol + 0.02;
-      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; P.e([x + 0.04, y + Math.cos(a) * 0.17, z + Math.sin(a) * 0.17], [0.08, 0.13, 0.13], 'inner', 'petal'); }
-      P.e([x + 0.1, y, z], [0.07, 0.08, 0.08], 'accent', 'flowerC');
+      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; P.e([x + 0.04, y + Math.cos(a) * 0.25, z + Math.sin(a) * 0.25], [0.11, 0.19, 0.19], 'inner', 'petal'); }
+      P.e([x + 0.12, y, z], [0.1, 0.12, 0.12], 'accent', 'flowerC');
     },
     pin(P, [x = 0.62, y = 0.62, z = -0.72]) {   // trâm cài
       P.e([x, y, z], [0.06, 0.06, 0.55], 'accent', 'pin', { rot: [0.5, 0.6, 0] });
@@ -1210,29 +1325,28 @@
       else {
         // đuôi tóc thành các lọn nhọn (răng tam giác theo bề ngang), không cắt bằng như tấm ván
         const yb = cy - hh, tips = ([x, y]) => y > yb + 0.42 * triW(x * 1.7 + 0.5) + 0.04;
-        // (2026-10-15) lùi ra sau + dày hơn: nhìn ngang thấy rõ mái tóc dài rủ sau lưng (trước đây lưng che mất)
         P.e([0, cy, -0.9], [w, hh, 0.62], 'hair', 'hairB', { clip: tips });
-        P.e([0, -0.2 - 1.55 * l, -0.95], [w * 0.85, 0.35 * Math.min(1, l + 0.2), 0.5], 'hair', 'hairB', { bias: -0.08, clip: tips });
+        P.e([0, -0.2 - 1.55 * l, -0.95], [w * 1.08, 0.35 * Math.min(1, l + 0.2), 0.55], 'hair', 'hairB', { bias: -0.08, clip: tips });
       }
       if (wave) for (let i = 0; i < 4; i++) for (const s of [-1, 1])
         P.e([s * (w * 0.86 + (i % 2) * 0.12), -0.35 - i * (0.42 * l + 0.1), -0.42], [0.22, 0.3, 0.3], 'hair', 'wave' + (i % 2));
     },
-    pony(P, [y0 = 0.12, len = 0.7, x = 0, th = 1]) {   // đuôi ngựa: buộc tại y0 sau gáy
+    pony(P, [y0 = 0.12, len = 0.7, x = 0, th = 1]) {   // đuôi ngựa đầy đặn: buộc tại y0 sau gáy
       const hi = y0 > 0.3;
       P.e([x, y0, -1.02], [0.16, 0.14, 0.12], 'accent', 'tie');
-      if (hi) P.e([x, y0 - 0.1, -1.22], [0.26 * th, 0.24, 0.24 * th], 'hair', 'hairB', { rot: [-0.6, 0, 0] });   // buộc cao: vồng ra sau rồi rủ
-      P.e([x, y0 - 0.25 - 0.6 * len, hi ? -1.26 : -1.12], [0.24 * th, 0.3 + 0.57 * len, 0.22 * th], 'hair', 'hairB', { rot: [0.18, 0, 0] });
+      if (hi) P.e([x, y0 - 0.1, -1.22], [0.36 * th, 0.3, 0.34 * th], 'hair', 'hairB', { rot: [-0.6, 0, 0] });   // buộc cao: vồng ra sau rồi rủ
+      P.e([x, y0 - 0.25 - 0.6 * len, hi ? -1.26 : -1.12], [0.34 * th, 0.3 + 0.62 * len, 0.3 * th], 'hair', 'hairB', { rot: [0.18, 0, 0] });
     },
-    twin(P, [y0 = 0.55, len = 1.2, x = 0.98, th = 1]) {   // hai bím hai bên
+    twin(P, [y0 = 0.55, len = 1.2, x = 1.12, th = 1]) {   // hai bím hai bên (đầy đặn)
       for (const s of [-1, 1]) {
-        P.e([s * x, y0, -0.42], [0.13, 0.15, 0.14], 'accent', 'tie');
-        P.e([s * (x + 0.1), y0 - 0.14, -0.5], [0.22 * th, 0.2, 0.22 * th], 'hair', 'hairB');
-        P.e([s * (x + 0.16), y0 - 0.25 - 0.6 * len, -0.55], [0.24 * th, 0.3 + 0.57 * len, 0.22 * th], 'hair', 'hairB', { rot: [0.08, 0, -s * 0.08] });
+        P.e([s * x, y0, -0.32], [0.16, 0.18, 0.16], 'accent', 'tie');
+        P.e([s * (x + 0.12), y0 - 0.14, -0.36], [0.32 * th, 0.28, 0.32 * th], 'hair', 'hairB');
+        P.e([s * (x + 0.2), y0 - 0.25 - 0.6 * len, -0.4], [0.34 * th, 0.3 + 0.62 * len, 0.3 * th], 'hair', 'hairB', { rot: [0.08, 0, -s * 0.08] });
       }
     },
     braid(P, [x = 0, y0 = -0.2, len = 1.4, z = -1.0]) {   // bím tết: chuỗi đốt xoắn
       const n = Math.max(3, Math.round(len / 0.24));
-      for (let i = 0; i < n; i++) P.e([x + (i % 2 ? 0.05 : -0.05), y0 - i * len / n, z - 0.02 * i], [0.2 - i * 0.005, 0.17, 0.17], 'hair', 'braid' + (i % 2), { rot: [0, 0, i % 2 ? 0.35 : -0.35] });
+      for (let i = 0; i < n; i++) P.e([x + (i % 2 ? 0.05 : -0.05), y0 - i * len / n, z - 0.02 * i], [0.27 - i * 0.006, 0.19, 0.22], 'hair', 'braid' + (i % 2), { rot: [0, 0, i % 2 ? 0.35 : -0.35] });
       const zb = z - 0.02 * n;
       P.e([x, y0 - len - 0.04, zb], [0.11, 0.07, 0.11], 'accent', 'tie');
       P.e([x, y0 - len - 0.24, zb], [0.15, 0.2, 0.13], 'hair', 'hairB');
@@ -1259,149 +1373,106 @@
       }
     },
   };
-  // ---------- BẢNG KIỂU TÓC (dữ liệu) ----------
-  //  [id, tên, mái trước, hai bên, gáy, độ phồng mũ tóc, [[mảnh, ...tham số]], tuỳ chọn {round: mũ tóc tròn (afro), dark: tối hơn}]
+  // ---------- BẢNG KIỂU TÓC (dữ liệu, đã dọn còn ~63 kiểu; kiểu cũ trùng nhau gộp qua HAIR_ALIAS) ----------
+  //  [id, tên, mái trước, hai bên, gáy, độ phồng mũ tóc, [[mảnh, ...tham số]], tuỳ chọn {round: mũ tóc tròn, dark: tối hơn}]
   const HAIR_FAMILY = { short: 'Ngắn', medium: 'Ngang cằm', long: 'Dài', pony: 'Đuôi ngựa', twin: 'Hai bím', bun: 'Búi', special: 'Đặc biệt' };
   const HAIRSTYLES = {};
   const hs = (fam, list) => { for (const [id, label, front, side, back, vol, pieces = [], ex = {}] of list) HAIRSTYLES[id] = { fam, label, front, side, back, vol, pieces, ...ex }; };
   hs('short', [
-    // mặc định nam ở màn tạo nhân vật — để đầu danh sách cho thấy ngay (người dùng chốt)
     ['messy', 'Rối bù', 'zig', 'short', 'nape', 1.12, [['spikes', 4, 0.32, 0.18]]],
     ['bald', 'Trọc', null],
     ['short', 'Ngắn rối', 'spiky', 'jaw', -0.72, 1.1],
     ['buzz', 'Đầu đinh', 'buzz', 'crop', 'high', 1.03, [], { dark: 1 }],
-    ['crop', 'Cắt ngắn gọn', 'crop', 'crop', 'nape', 1.05],
-    ['crewLong', 'Đầu đinh dài', 'crop', 'crop', 'nape', 1.07, [['spikes', 5, 0.24, 0.18]]],
     ['sideSweep', 'Vuốt lệch', 'side', 'short', 'high', 1.06],
     ['slick', 'Vuốt ngược', 'slick', 'short', 'nape', 1.06],
     ['bowl', 'Đầu nấm', 'blunt', 'short', 'nape', 1.12],
-    ['partShort', 'Rẽ ngôi lệch', 'parted', 'short', 'nape', 1.07],
-    ['centerShort', 'Rẽ ngôi giữa', 'center', 'short', 'nape', 1.07],
-    ['wispyShort', 'Mái thưa', 'wispy', 'short', 'nape', 1.08],
     ['curtainShort', 'Mái rèm', 'curtain', 'short', 'nape', 1.08],
-    ['swoopShort', 'Mái chéo', 'swoop', 'short', 'nape', 1.08],
-    ['archShort', 'Mái vòm', 'arch', 'short', 'nape', 1.08],
-    ['himeShort', 'Mái ngố', 'hime', 'short', 'nape', 1.1],
     ['undercut', 'Undercut', 'parted', 'undercut', 'high', 1.08, [['quiff']]],
     ['mohawk', 'Mohawk', 'buzz', 'undercut', 'high', 1.03, [['mohawk', 0.6]], { dark: 1 }],
     ['pompadour', 'Pompadour', 'high', 'undercut', 'high', 1.04, [['pomp']]],
-    ['quiff', 'Mái hất', 'high', 'short', 'nape', 1.06, [['quiff']]],
     ['spiky', 'Gai nhọn', 'spiky', 'short', 'nape', 1.1, [['spikes', 7, 0.42, 0.2]]],
     ['superSpiky', 'Siêu gai', 'zig', 'short', 'nape', 1.12, [['spikes', 11, 0.62, 0.24]]],
     ['curlyShort', 'Xoăn ngắn', 'wispy', 'short', 'nape', 1.06, [['curls', 16, 0.26]]],
-    ['afro', 'Afro', 'high', 'crop', 'nape', 1.36, [], { round: 1 }],
+    ['afro', 'Afro', 'high', 'crop', 'nape', 1.2, [['curls', 28, 0.34, -0.15, 0.1]]],
     ['wolf', 'Wolf cut', 'zig', 'jaw', 'nape', 1.1, [['wolf']]],
     ['mullet', 'Mullet', 'crop', 'short', 'nape', 1.06, [['mullet']]],
     ['ahogeShort', 'Ngắn tóc ngố', 'spiky', 'jaw', -0.72, 1.1, [['ahoge', 1]]],
-    ['bandShort', 'Ngắn băng đô', 'blunt', 'short', 'nape', 1.1, [['band', 0.5, 'white']]],
   ]);
   hs('medium', [
     ['bob', 'Bob', 'blunt', 'jaw', 'mid', 1.1],
     ['bobSide', 'Bob lệch', 'side', 'jaw', 'mid', 1.1],
-    ['bobCenter', 'Bob rẽ giữa', 'center', 'jaw', 'mid', 1.1],
-    ['bobWispy', 'Bob mái thưa', 'wispy', 'jaw', 'mid', 1.1],
-    ['bobHime', 'Bob mái ngố', 'hime', 'jaw', 'mid', 1.11],
     ['bobCurl', 'Bob xoăn', 'wispy', 'jaw', 'mid', 1.08, [['curls', 18, 0.24, -0.6]]],
-    ['bobRibbon', 'Bob thắt nơ', 'blunt', 'jaw', 'mid', 1.1, [['ribbon', 1.08, 0.72, -0.25, 1, 'inner', 1.3]]],
+    ['bobRibbon', 'Bob thắt nơ', 'blunt', 'jaw', 'mid', 1.1, [['ribbon', 1.08, 0.72, -0.25, 1.5, 'inner', 1.3]]],
     ['bobFlower', 'Bob cài hoa', 'side', 'jaw', 'mid', 1.1, [['flower']]],
-    ['bobBand', 'Bob băng đô', 'high', 'jaw', 'mid', 1.1, [['band', 0.55, 'inner']]],
     ['shag', 'Tỉa tầng', 'zig', 'jaw', 'mid', 1.12, [['wolf']]],
-    ['swoopMed', 'Ngang cằm mái chéo', 'swoop', 'jaw', 'mid', 1.1],
-    ['partMed', 'Ngang cằm rẽ lệch', 'parted', 'jaw', 'mid', 1.1],
-    ['curtainMed', 'Ngang cằm mái rèm', 'curtain', 'jaw', 'mid', 1.1],
-    ['antenna', 'Ngang cằm ăng-ten', 'arch', 'jaw', 'mid', 1.1, [['ahoge', 2]]],
     ['halfUpMed', 'Ngang cằm búi nửa', 'center', 'jaw', 'mid', 1.1, [['bun', 0, 0.45, -0.92, 0.26]]],
-    ['hime', 'Hime (công chúa)', 'hime', 'jaw', 'long', 1.1, [['long', 1.1, 1, 1]]],
+    ['hime', 'Hime (công chúa)', 'hime', 'jaw', 'long', 1.1, [['long', 1.1, 1, 1], ['locks', 0.5]]],
   ]);
   hs('long', [
-    // mặc định nữ (tự chọn khi lần đầu chuyển sang Nữ) — để đầu danh sách
     ['longLocks', 'Dài lọn mai', 'center', 'long', 'long', 1.09, [['long', 1], ['locks', 0.7]]],
     ['long', 'Dài thẳng', 'center', 'long', 'long', 1.09, [['long', 1]]],
-    ['longBlunt', 'Dài mái bằng', 'blunt', 'long', 'long', 1.09, [['long', 1]]],
     ['longSide', 'Dài vuốt lệch', 'side', 'long', 'long', 1.09, [['long', 1]]],
-    ['longWispy', 'Dài mái thưa', 'wispy', 'long', 'long', 1.09, [['long', 1]]],
-    ['longSwoop', 'Dài mái chéo', 'swoop', 'long', 'long', 1.09, [['long', 1]]],
-    ['longCurtain', 'Dài mái rèm', 'curtain', 'long', 'long', 1.09, [['long', 1]]],
-    ['longPart', 'Dài rẽ lệch', 'parted', 'long', 'long', 1.09, [['long', 1]]],
-    ['longArch', 'Dài mái vòm', 'arch', 'long', 'long', 1.09, [['long', 1]]],
-    ['veryLong', 'Siêu dài', 'center', 'long', 'long', 1.09, [['long', 1.6]]],
-    ['veryLongHime', 'Siêu dài mái ngố', 'hime', 'long', 'long', 1.1, [['long', 1.6, 1, 1]]],
-    ['longCut', 'Dài cắt bằng', 'blunt', 'long', 'long', 1.09, [['long', 1, 1, 1]]],
-    ['longWavy', 'Dài gợn sóng', 'center', 'long', 'long', 1.1, [['long', 1.1, 1, 0, 1]]],
+    ['veryLong', 'Siêu dài', 'center', 'long', 'long', 1.09, [['long', 1.6], ['locks', 1.0]]],
+    ['longWavy', 'Dài gợn sóng', 'center', 'long', 'long', 1.1, [['long', 1.1, 1, 0, 1], ['locks', 0.6]]],
     ['longCurly', 'Dài xoăn', 'wispy', 'long', 'long', 1.08, [['curls', 12, 0.24, 0], ['long', 1.1, 1.05, 0, 1]]],
-    ['longAhoge', 'Dài tóc ngố', 'spiky', 'long', 'long', 1.09, [['long', 1], ['ahoge', 1]]],
-    ['longBand', 'Dài băng đô', 'high', 'long', 'long', 1.09, [['long', 1], ['band', 0.5, 'white']]],
-    ['longRibbon', 'Dài thắt nơ', 'blunt', 'long', 'long', 1.09, [['long', 1], ['ribbon', 0, 0.55, -1.0, 1.1, 'inner', 0]]],
-    ['longFlower', 'Dài cài hoa', 'side', 'long', 'long', 1.09, [['long', 1], ['flower']]],
-    ['longHalfUp', 'Dài búi nửa', 'parted', 'long', 'long', 1.09, [['long', 1], ['bun', 0, 0.45, -0.92, 0.26]]],
-    ['longPin', 'Dài cài trâm', 'center', 'long', 'long', 1.09, [['long', 1], ['pin']]],
-    ['longSlick', 'Dài vuốt ngược', 'slick', 'tied', 'long', 1.06, [['long', 0.8, 0.9]]],
-    ['longSpiky', 'Dài gai (anime)', 'spiky', 'long', 'long', 1.1, [['long', 1.2], ['spikes', 5, 0.4, 0.2]]],
-    ['wildLong', 'Dài hoang dã', 'zig', 'long', 'long', 1.12, [['long', 1.3, 1.05, 0, 1], ['spikes', 5, 0.4, 0.2]]],
-    ['shoulder', 'Ngang vai', 'center', 'long', 'long', 1.09, [['long', 0.45]]],
-    ['shoulderBlunt', 'Ngang vai mái bằng', 'blunt', 'long', 'long', 1.09, [['long', 0.45, 1, 1]]],
-    ['shoulderSide', 'Ngang vai lệch', 'side', 'long', 'long', 1.09, [['long', 0.45]]],
-    ['shoulderWavy', 'Ngang vai gợn sóng', 'wispy', 'long', 'long', 1.1, [['long', 0.5, 1, 0, 1]]],
+    ['longRibbon', 'Dài thắt nơ', 'blunt', 'long', 'long', 1.09, [['long', 1], ['ribbon', 0, 0.55, -1.0, 1.6, 'inner', 0], ['locks', 0.5]]],
+    ['longFlower', 'Dài cài hoa', 'side', 'long', 'long', 1.09, [['long', 1], ['flower'], ['locks', 0.5]]],
+    ['longHalfUp', 'Dài búi nửa', 'parted', 'long', 'long', 1.09, [['long', 1], ['bun', 0, 0.45, -0.92, 0.26], ['locks', 0.5]]],
+    ['shoulder', 'Ngang vai', 'center', 'long', 'long', 1.09, [['long', 0.45], ['locks', 0.3]]],
   ]);
   hs('pony', [
     ['ponytail', 'Đuôi ngựa', 'side', 'tied', -0.6, 1.06, [['pony', 0.12, 0.7]]],
     ['ponyHigh', 'Đuôi ngựa cao', 'blunt', 'tied', 'nape', 1.06, [['pony', 0.6, 1.0]]],
-    ['ponyHighSpiky', 'Đuôi ngựa cao mái gai', 'spiky', 'tied', 'nape', 1.07, [['pony', 0.6, 1.0]]],
     ['ponyLow', 'Đuôi ngựa thấp', 'center', 'tied', 'nape', 1.06, [['pony', -0.3, 0.8]]],
     ['ponyLong', 'Đuôi ngựa dài', 'arch', 'tied', 'nape', 1.06, [['pony', 0.4, 1.6]]],
-    ['ponySide', 'Đuôi ngựa lệch', 'swoop', 'tied', 'nape', 1.06, [['pony', 0.1, 1.0, 0.55]]],
-    ['ponyWispy', 'Đuôi ngựa mái thưa', 'wispy', 'tied', 'nape', 1.06, [['pony', 0.3, 1.0]]],
-    ['ponyLocks', 'Đuôi ngựa lọn mai', 'center', 'tied', 'nape', 1.06, [['pony', 0.3, 1.0], ['locks', 0.5]]],
-    ['ponyRibbon', 'Đuôi ngựa thắt nơ', 'blunt', 'tied', 'nape', 1.06, [['pony', 0.45, 1.1], ['ribbon', 0, 0.6, -1.1, 1, 'inner', 0]]],
-    ['ponyWarrior', 'Đuôi ngựa võ sĩ', 'slick', 'tied', 'nape', 1.05, [['pony', 0.6, 1.2, 0, 1.25]]],
+    ['ponyRibbon', 'Đuôi ngựa thắt nơ', 'blunt', 'tied', 'nape', 1.06, [['pony', 0.45, 1.1], ['ribbon', 0, 0.6, -1.1, 1.5, 'inner', 0]]],
     ['ponyBraid', 'Đuôi sam', 'side', 'tied', 'nape', 1.06, [['braid', 0, 0.05, 1.3, -1.02]]],
-    ['ponyCurtain', 'Đuôi ngựa mái rèm', 'curtain', 'tied', 'nape', 1.06, [['pony', 0.2, 0.9]]],
-    ['ponyShort', 'Đuôi gà', 'wispy', 'tied', 'nape', 1.06, [['pony', 0.2, 0.35]]],
-    ['ronin', 'Lãng khách', 'slick', 'tied', 'nape', 1.05, [['pony', 0.4, 1.4, 0, 0.9], ['locks', 0.5, 0.9, 0.13]]],
+    ['ronin', 'Lãng khách', 'parted', 'tied', 'nape', 1.05, [['pony', 0.4, 1.4, 0, 0.9], ['locks', 0.5, 0.9, 0.13]]],
   ]);
   hs('twin', [
     ['twinHigh', 'Twintail', 'blunt', 'tied', 'nape', 1.07, [['twin', 0.55, 1.2]]],
     ['twinLow', 'Hai bím thấp', 'center', 'tied', 'nape', 1.06, [['twin', -0.3, 0.9, 0.85]]],
     ['twinLong', 'Twintail dài', 'arch', 'tied', 'nape', 1.07, [['twin', 0.55, 2.0]]],
-    ['twinSpiky', 'Twintail mái gai', 'spiky', 'tied', 'nape', 1.07, [['twin', 0.55, 1.1]]],
-    ['twinSwoop', 'Twintail mái chéo', 'swoop', 'tied', 'nape', 1.07, [['twin', 0.5, 1.1]]],
-    ['twinRibbon', 'Twintail thắt nơ', 'blunt', 'tied', 'nape', 1.07, [['twin', 0.55, 1.2], ['ribbon', 1.0, 0.68, -0.4, 0.8, 'inner', 1.57], ['ribbon', -1.0, 0.68, -0.4, 0.8, 'inner', 1.57]]],
-    ['twinLowLong', 'Hai bím thấp dài', 'hime', 'tied', 'nape', 1.07, [['twin', -0.3, 1.6, 0.85]]],
-    ['twinShort', 'Hai túm ngắn', 'wispy', 'tied', 'nape', 1.06, [['twin', 0.3, 0.35]]],
+    ['twinRibbon', 'Twintail thắt nơ', 'blunt', 'tied', 'nape', 1.07, [['twin', 0.55, 1.2], ['ribbon', 1.0, 0.68, -0.4, 1.2, 'inner', 1.57], ['ribbon', -1.0, 0.68, -0.4, 1.2, 'inner', 1.57]]],
     ['twinBraids', 'Hai bím tết', 'center', 'tied', 'nape', 1.06, [['braid', 0.75, -0.35, 1.1, -0.55], ['braid', -0.75, -0.35, 1.1, -0.55]]],
-    ['twinBraidsShort', 'Hai bím tết ngắn', 'wispy', 'tied', 'nape', 1.06, [['braid', 0.75, -0.35, 0.6, -0.55], ['braid', -0.75, -0.35, 0.6, -0.55]]],
     ['sideBraid', 'Bím lệch vai', 'side', 'tied', 'nape', 1.06, [['braid', 0.7, -0.2, 1.2, -0.62]]],
-    ['drills', 'Lọn xoắn (drill)', 'blunt', 'tied', 'nape', 1.08, [['drills']]],
   ]);
   hs('bun', [
     ['bun', 'Búi tó', 'high', 'tied', -0.62, 1.05, [['bun']]],
     ['bunHigh', 'Búi cao', 'blunt', 'tied', 'nape', 1.05, [['bun', 0, 1.12, -0.1, 0.4]]],
     ['bunLow', 'Búi thấp', 'center', 'tied', 'nape', 1.05, [['bun', 0, -0.3, -1.0, 0.4]]],
-    ['bunHime', 'Búi mái ngố', 'hime', 'tied', 'nape', 1.07, [['bun']]],
     ['bunMessy', 'Búi rối', 'wispy', 'tied', 'nape', 1.06, [['bun', 0, 0.95, -0.45, 0.44], ['spikes', 3, 0.25, 0.16]]],
-    ['bunLocks', 'Búi lọn mai', 'center', 'tied', 'nape', 1.05, [['bun'], ['locks', 0.4]]],
-    ['bunPin', 'Búi cài trâm', 'side', 'tied', 'nape', 1.05, [['bun', 0, -0.3, -1.0, 0.4], ['pin', 0.25, -0.1, -1.2]]],
-    ['bunFlower', 'Búi cài hoa', 'blunt', 'tied', 'nape', 1.05, [['bun', 0, 1.12, -0.1, 0.4], ['flower']]],
     ['odango', 'Hai búi (odango)', 'blunt', 'tied', 'nape', 1.06, [['twinBuns']]],
-    ['odangoTails', 'Odango thả đuôi', 'blunt', 'tied', 'nape', 1.06, [['twinBuns'], ['twin', 0.55, 1.0, 0.85]]],
     ['topknot', 'Búi samurai', 'slick', 'tied', 'high', 1.04, [['topknot']]],
-    ['chom', 'Chỏm tóc', 'buzz', 'crop', 'high', 1.02, [['topknot', 1.06, 0.1]], { dark: 1 }],
     ['crownBraid', 'Tết vương miện', 'high', 'tied', 'nape', 1.05, [['crown']]],
-    ['afroPuff', 'Afro búi', 'high', 'tied', 'nape', 1.05, [['bun', 0, 1.02, -0.38, 0.58, 1]]],
+    ['afroPuff', 'Afro búi', 'high', 'tied', 'nape', 1.05, [['bun', 0, 1.02, -0.38, 0.58, 1], ['curls', 14, 0.22, 0.3, 0.6]]],
   ]);
   hs('special', [
     ['dreads', 'Tóc tết dread', 'crop', 'crop', 'nape', 1.06, [['dreads', 8, 1.2]]],
     ['mane', 'Bờm sư tử', 'zig', 'jaw', 'mid', 1.14, [['mane']]],
     ['wildSpike', 'Gai hoang dã', 'zig', 'jaw', 'mid', 1.12, [['spikes', 9, 0.55, 0.22], ['wolf']]],
-    // theo ảnh mẫu người dùng 2026-10-09: anime rối có lọn mai ôm mặt + tóc ngố, bob tròn phồng kiểu Octopath, gai vuốt ngược
     ['animeMessy', 'Anime rối lọn mai', 'spiky', 'jaw', 'mid', 1.14, [['locks', 0.55, 0.92, 0.17], ['ahoge', 1]]],
     ['bobRound', 'Bob tròn phồng', 'swoop', 'jaw', 'mid', 1.18],
     ['spikyBack', 'Gai vuốt ngược', 'parted', 'short', 'nape', 1.1, [['spikes', 6, 0.5, 0.2]]],
   ]);
+  // id cũ (đã gộp) → id còn tồn tại: dữ liệu / tham số cũ vẫn chạy
+  const HAIR_ALIAS = {
+    crop: 'buzz', crewLong: 'buzz', partShort: 'curtainShort', wispyShort: 'curtainShort', centerShort: 'curtainShort', archShort: 'curtainShort',
+    swoopShort: 'sideSweep', quiff: 'sideSweep', himeShort: 'bowl', bandShort: 'short',
+    bobCenter: 'bob', bobWispy: 'bob', bobHime: 'bob', bobBand: 'bob', swoopMed: 'bob', partMed: 'bob', curtainMed: 'bob', antenna: 'bob',
+    longBlunt: 'long', longWispy: 'long', longSwoop: 'long', longCurtain: 'long', longPart: 'long', longArch: 'long', longCut: 'long', veryLongHime: 'long',
+    longAhoge: 'long', longBand: 'long', longPin: 'long', longSlick: 'long', longSpiky: 'long', wildLong: 'long',
+    shoulderBlunt: 'shoulder', shoulderSide: 'shoulder', shoulderWavy: 'shoulder',
+    ponyHighSpiky: 'ponyHigh', ponyWispy: 'ponyHigh', ponyLocks: 'ponyHigh', ponyWarrior: 'ponyHigh', ponyCurtain: 'ponyHigh', ponyShort: 'ponyHigh', ponySide: 'ponytail',
+    twinSpiky: 'twinHigh', twinSwoop: 'twinHigh', twinShort: 'twinHigh', drills: 'twinHigh', twinLowLong: 'twinLow', twinBraidsShort: 'twinBraids',
+    odangoTails: 'odango', bunHime: 'bun', bunLocks: 'bun', bunPin: 'bun', bunFlower: 'bun', chom: 'topknot',
+  };
+  const resolveHair = id => (id && HAIR_ALIAS[id]) || id;
   const HAIR_IDS = Object.keys(HAIRSTYLES);
   // dựng khối tóc của một kiểu: head = mảnh đầu (mũ tóc + HP), back = mảnh sau lưng (HB)
-  function hairPrims(style, R, at, q, which) {
-    const st = HAIRSTYLES[style] || HAIRSTYLES.short, out = [];
+  // hat: đang đội mũ → bỏ các búi phồng (mũ ôm sát đầu)
+  function hairPrims(style, R, at, q, which, hat = false) {
+    const st = HAIRSTYLES[resolveHair(style)] || HAIRSTYLES.short, out = [];
     const P = {
       vol: st.vol || 1,
       e(c, r, g, tag, o = {}) {
@@ -1418,9 +1489,22 @@
           ? (Math.abs(x) > S.sx ? y > S.y + 0.16 * cl * triW(z * 3.5) : y > F(x) + 0.1 * cl * triW(x * 2.6 + 0.15))
           : (Math.abs(x) > 0.7 && z > -0.35) ? y > S.mid + (S.mid < 0 ? 0.14 * cl * triW(z * 3) : 0)
           : y > by + (by < -0.5 ? 0.16 * cl * triW(Math.atan2(x, -z) * 2.2 + 0.5) : 0);
-        const s = st.vol, bias = st.dark ? -0.12 : 0;
-        if (st.round) out.push(E(at(0, 0.12, -0.08), [R * s, R * s * 0.94, R * s * 0.9], 'hair', { tag: 'hair', bias, clip: p => clip(q(p)) }));
-        else out.push(shellPrim(at, R, s, 'hair', { tag: 'hair', bias, clip: p => clip(q(p)) }));
+        const s = st.vol, bias = st.dark ? -0.12 : 0, hclip = p => clip(q(p));
+        if (st.round) out.push(E(at(0, 0.12, -0.08), [R * s, R * s * 0.94, R * s * 0.9], 'hair', { tag: 'hair', bias, clip: hclip }));
+        else out.push(shellPrim(at, R, s, 'hair', { tag: 'hair', bias, clip: hclip }));
+        if (!st.round && !hat && !st.dark && cl > 0) {
+          // phồng không đều: chỏm đầu / thái dương nở ra, vài búi nhô khỏi viền tròn (bỏ dáng "mũ bảo hiểm" tròn); dưới mũ thì bỏ
+          const pf = (cx, cy, cz, rx, ry, rz) => out.push(E(at(cx, cy, cz), [rx * R, ry * R, rz * R], 'hair', { tag: 'hair', bias, clip: hclip }));
+          pf(0, 0.34, -0.2, 0.9, 0.9, 0.95);
+          for (const sx of [-1, 1]) {
+            pf(sx * 0.78, 0.12, -0.1, 0.36, 0.62, 0.7);
+            pf(sx * 0.52, 0.96, -0.22, 0.27, 0.27, 0.32);
+          }
+          pf(0, 0.98, -0.5, 0.3, 0.26, 0.3);
+          // xoè dần ở phần dưới (dáng chữ A) cho tóc ngang cằm / dài
+          if (st.side === 'jaw') for (const sx of [-1, 1]) out.push(E(at(sx * 1.0, -0.62, -0.1), [0.2 * R, 0.55 * R, 0.55 * R], 'hair', { tag: 'hair', bias }));
+          if (st.side === 'long') for (const sx of [-1, 1]) out.push(E(at(sx * 1.02, -0.9, -0.1), [0.22 * R, 0.85 * R, 0.55 * R], 'hair', { tag: 'hair', bias }));
+        }
       }
       for (const [k, ...a] of st.pieces) if (HP[k]) HP[k](P, a);
     } else for (const [k, ...a] of st.pieces) if (HB[k]) HB[k](P, a);
@@ -1435,6 +1519,12 @@
       E(at(...SKULL.top.c), SKULL.top.r.map(v => v * R), 'skin', { tag: 'skull' }),
       E(at(...SKULL.jaw.c), SKULL.jaw.r.map(v => v * R), 'skin', { tag: 'skull' }),
     ];
+    // dáng vạm vỡ (orc / khổng lồ): gờ mày nhô, hàm bạnh, cằm vuông
+    if (B.muscle) prims.push(
+      E(at(0, -0.12, 0.6), [R * 0.92, R * 0.2, R * 0.36], 'skin', { tag: 'skull' }),
+      E(at(0, -0.52, 0.12), [R * 1.0, R * 0.56, R * 0.84], 'skin', { tag: 'skull' }),
+      E(at(0, -0.86, 0.36), [R * 0.62, R * 0.24, R * 0.5], 'skin', { tag: 'skull', box: R * 0.15 }),
+    );
     // dáng béo (trùm khổng lồ): hàm bè, hai má xệ phị, cằm hai ngấn — cùng tag sọ nên liền khối
     if (B.belly) prims.push(
       E(at(0, -0.46, 0.1), [R * 1.08, R * 0.62, R * 0.82], 'skin', { tag: 'skull' }),
@@ -1465,7 +1555,8 @@
       if (i) prims.push(E(at(s * i.at[0], i.at[1], i.at[2]), i.r.map(v => v * R), 'inner', { tag: 'earI', rot, box: i.box !== undefined ? i.box * R : undefined, taper: i.taper }));
     }
     // ----- tóc (bảng HAIRSTYLES) -----
-    prims.push(...hairPrims(opts.hair, R, at, q, 'head'));
+    const hat = !!(opts.gear && opts.gear.head);     // đội mũ → tóc ôm sát, bỏ búi phồng
+    prims.push(...hairPrims(opts.hair, R, at, q, 'head', hat));
     // ----- râu -----
     const stache = () => { for (const s of [-1, 1]) prims.push(E(at(s * 0.17, -0.42, 0.88), [R * 0.2, R * 0.075, R * 0.1], 'hair', { tag: 'beard', rot: [0, 0, s * 0.35] })); };
     if (opts.beard === 'mustache') stache();
@@ -1516,6 +1607,8 @@
     tb -= e < 0.16 ? (0.16 - e) * 1.6 : 0;                           // mép lọn tối dần → lọn có khối
     const lineTop = HAIR.lineFrom - 0.75 * hash1(li);                // đường tách: từ đuôi lên tới độ cao so le
     if (y < lineTop && e < HAIR.line * (0.6 + 0.6 * Math.min(1, (lineTop - y) * 2))) return { tb: tb - 0.55 };
+    // phần dưới (tóc dài / đuôi): các lọn dọc so le — rãnh tối + vệt sáng giữa lọn
+    if (y < -0.3) { const fx = q[0] * 4.6 + hash1(Math.floor(y * 2.2)) * 0.4, fu = fx - Math.floor(fx); if (fu < 0.16) tb -= 0.45; else if (fu > 0.42 && fu < 0.58) tb += 0.3; }
     if (y > HAIR.sheenY[0] && y < HAIR.sheenY[1] && u > HAIR.sheen[0] && u < HAIR.sheen[1] && hash1(li + 7) > 0.2) tb += 0.55;
     return tb ? { tb } : null;
   }
@@ -1541,6 +1634,50 @@
   // ---------------------------------------------------------------
   //  Danh sách mảnh cho một nhân vật
   // ---------------------------------------------------------------
+  // khúc chi THUÔN LIỀN một khối (vạm vỡ): hộp bo tròn tối đa = mặt cắt tròn; trên to gấp `taper` lần dưới
+  // (taper co phía TRÊN khối → lật 180° để co về phía dưới, phía khớp)
+  const capsule = (cy, r, ry, taper, tag) => E([0, cy, 0], [r, ry, r], 'skin', { tag, box: r * 0.985, taper: 1 / taper, rot: [0, 0, Math.PI] });
+  // khúc chi bầu dục liền mạch (vạm vỡ): bắp cơ phồng phía gốc tạo độ thuôn
+  const limb = (cy, rx, ry, rz, taper, tag, z = 0) => E([0, cy, z], [rx * (1 + taper) * 0.5 * 0.92, ry * 0.92, rz * (1 + taper) * 0.5 * 0.92], 'skin', { tag });
+  // đường nét cơ trên da (chỉ chỗ da lộ ra — trang bị tô trước): rãnh giữa ngực, viền dưới cơ ngực, múi bụng, vân cơ tay chân
+  function muscleDecal(kind, B) {
+    const T = B.torsoH, cw = B.chestW, lr = B.limbR;
+    return (p, n, pr) => {
+      if (pr.g !== 'skin') return null;
+      const isFront = n[2] > 0.3;
+      switch (kind) {
+        case 'torso': {
+          if (pr.tag !== 'body') return null;
+          if (isFront) {
+            const ax = Math.abs(p[0]), y = p[1];
+            if (ax < 0.014 && y > T * 0.22 && y < T * 0.84) return { tb: -0.45 };                                     // rãnh giữa
+            const pecLow = T * 0.6 + ax * 0.22;                                                                    // viền dưới cơ ngực
+            if (Math.abs(y - pecLow) < 0.016 && ax < cw * 0.82) return { tb: -0.5 };
+            if (ax < cw * 0.32 && y < T * 0.6 && y > T * 0.24) {
+              for (const ry of [0.37, 0.49]) if (Math.abs(y - T * ry) < 0.012) return { tb: -0.4 };              // rãnh múi bụng
+              if (ax > cw * 0.3) return { tb: -0.3 };
+            }
+            if (y > pecLow + 0.03 && y < T * 0.82 && ax > cw * 0.15 && ax < cw * 0.55 && n[1] > 0.15) return { tb: 0.22 };   // đỉnh ngực bắt sáng
+          } else if (n[2] < -0.3 && Math.abs(p[0]) < 0.016 && p[1] > T * 0.15) return { tb: -0.4 };                 // rãnh sống lưng
+          return null;
+        }
+        case 'upperArm':
+          if (Math.abs(p[1] + 0.11) < 0.014 + 0.004 * Math.sin(Math.atan2(p[0], p[2]) * 3)) return { tb: -0.4 };       // chân cơ vai
+          if (p[2] < 0 && Math.abs(p[0]) < lr * 0.1 && p[1] < -0.16) return { tb: -0.3 };                              // rãnh bắp sau
+          return null;
+        case 'foreArm':
+          if (pr.tag === 'hand' && Math.abs(p[1] + B.armLow + lr * 0.5) < 0.01 && n[2] > 0) return { tb: -0.4 };      // khớp ngón nắm đấm
+          return null;
+        case 'thigh':
+          if (isFront && Math.abs(p[0]) < 0.012 && p[1] < -B.thigh * 0.2) return { tb: -0.35 };                         // rãnh giữa cơ đùi
+          return null;
+        case 'shin':
+          if (n[2] < -0.2 && Math.abs(p[1] + B.shin * 0.55) < 0.014) return { tb: -0.35 };                           // gân gót
+          return null;
+      }
+      return null;
+    };
+  }
   function buildParts(opts) {
     const B = dims(opts.body);
     const OF = composeGear(opts.gear ?? OUTFIT_GEAR[opts.outfit || 'none'] ?? {}, B);
@@ -1548,25 +1685,41 @@
     const parts = [];
     const mk = (name, bone, kind, prims, extra = {}) => {
       const all = prims.concat(OF.extraOf(kind));
-      parts.push({ name, bone, kind, prims: all, decal: OF.decalOf(kind), pivot: [0, 0, 0], ...extra });
+      const gd = OF.decalOf(kind);
+      let dec = gd;
+      if (B.muscle) { const md = muscleDecal(kind, B); dec = (p, n, pr) => gd(p, n, pr) || md(p, n, pr); }
+      parts.push({ name, bone, kind, prims: all, decal: dec, pivot: [0, 0, 0], ...extra });
     };
-    // thân (gốc = khớp hông): hộp ngực + hộp hông/eo, vuông vức như ảnh mẫu
     const lowW = Math.max(B.waistW, B.hipW * 1.12);
-    const torso = [
-      E([0, T * 0.25, 0], [lowW, T * 0.3, B.chestW * 0.66], 'skin', { tag: 'body', box: 0.035 }),
-      E([0, T * 0.66, 0], [B.chestW, T * 0.32, B.chestW * 0.68], 'skin', { tag: 'body', box: B.chestW * 0.45 }),
-      // vai thuôn: hai khối nghiêng từ cổ xuống đầu tay → đường vai dốc mượt như ảnh mẫu
-      // (cùng tag 'body' với ngực → không có đường tách)
-      ...[-1, 1].map(s => E([s * B.shoulderX * 0.6, T * 0.9, 0], [B.shoulderX * 0.44, lr * 0.72, B.chestW * 0.62], 'skin', { tag: 'body', box: lr * 0.6, rot: [0, 0, -s * 0.42] })),
-      E([0, T + 0.005, -0.005], [0.036, 0.045, 0.036], 'skin', { tag: 'neck' }),
-    ];
-    // bụng phệ (dáng khổng lồ): khối tròn nhô ra trước + hai bên, chồng lên hộp hông / eo
+    const torso = [];
+    if (!B.muscle) {
+      // thân (gốc = khớp hông): bụng / hông bo tròn như ngực; ngực bo gần hết cạnh ngắn → nóc ngực vòm, không phẳng ngang
+      torso.push(E([0, T * 0.25, 0], [lowW, T * 0.3, B.chestW * 0.66], 'skin', { tag: 'body', box: Math.min(T * 0.3, B.chestW * 0.66) * 0.85 }));
+      torso.push(E([0, T * 0.66, 0], [B.chestW, T * 0.32, B.chestW * 0.68], 'skin', { tag: 'body', box: Math.min(T * 0.32, B.chestW * 0.68) * 0.92 }));
+      // vai: dốc cơ thang hình ELIP thoai thoải từ cổ xuống, đầu ngoài LỌT trong đỉnh bắp tay (không chìa ra ngoài tay khi vung)
+      for (const s of [-1, 1]) torso.push(E([s * B.shoulderX * 0.42, T * 0.9, 0], [B.shoulderX * 0.42, lr * 0.8, B.chestW * 0.58], 'skin', { tag: 'body', rot: [0, 0, -s * 0.4] }));
+      torso.push(E([0, T + 0.005, -0.005], [0.036, 0.045, 0.036], 'skin', { tag: 'neck' }));
+    } else {
+      // THÂN VẠM VỠ (chữ V): hông → eo thon → lồng ngực to → vai; cơ ngực, 6 múi, cơ xô, cơ thang, cổ to — khối tròn chồng nhau
+      const cw = B.chestW, dz = cw * 0.68;
+      torso.push(E([0, T * 0.1, 0], [B.hipW * 1.2, T * 0.16, dz * 0.92], 'skin', { tag: 'body' }));                  // hông
+      torso.push(E([0, T * 0.34, 0.01], [B.waistW * 0.92, T * 0.26, dz * 0.86], 'skin', { tag: 'body' }));           // eo / bụng
+      torso.push(E([0, T * 0.66, 0], [cw * 1.02, T * 0.3, dz * 1.02], 'skin', { tag: 'body' }));                      // lồng ngực
+      torso.push(E([0, T * 0.88, -dz * 0.12], [B.shoulderX * 0.78, T * 0.12, dz * 0.78], 'skin', { tag: 'body' }));   // cơ thang + vai trên
+      torso.push(E([0, T + 0.01, -0.01], [cw * 0.36, T * 0.12, cw * 0.36], 'skin', { tag: 'neck' }));                // cổ to
+      for (const s of [-1, 1]) {
+        torso.push(E([s * cw * 0.66, T * 0.58, -dz * 0.12], [cw * 0.36, T * 0.28, dz * 0.68], 'skin', { tag: 'body' }));   // cơ xô
+        torso.push(E([s * cw * 0.42, T * 0.72, dz * 0.62], [cw * 0.46, T * 0.15, dz * 0.42], 'skin', { tag: 'body' }));    // cơ ngực
+        torso.push(E([s * B.shoulderX * 0.82, T * 0.84, 0], [lr * 1.5, lr * 1.45, lr * 1.45], 'skin', { tag: 'body' }));  // khối vai nối cánh tay
+        for (const ry of [0.28, 0.4, 0.52]) torso.push(E([s * cw * 0.16, T * ry, dz * 0.8], [cw * 0.15, T * 0.055, dz * 0.12], 'skin', { tag: 'body' }));   // múi bụng
+      }
+    }
+    // bụng phệ: khối tròn nhô ra trước + hai bên, chồng lên hộp hông / eo
     if (B.belly) torso.push(E([0, T * 0.34, lowW * 0.3], [lowW * 1.08, T * 0.34, lowW * 0.98], 'skin', { tag: 'body' }));
     if (B.bust) for (const s of [-1, 1]) torso.push(E([s * B.chestW * 0.42, T * 0.66, B.chestW * 0.6], [B.chestW * 0.38, T * 0.11, B.chestW * 0.26], 'skin', { tag: 'body' }));
     // thân: chỉ xoay theo hướng hông→cổ (ngả người khi chạy), không có ô nghiêng
     mk('torso', 'hips', 'torso', torso, { end: 'neck', len: T, bias: 0, biasFront: 0 });
-    // đầu
-    // mũ: khối thêm của trang bị đầu (owner) tô bằng decal của mũ, còn lại là tóc
+    // đầu: khối thêm của mũ (owner) tô bằng decal của mũ, còn lại là tóc / mặt
     const hairD = hairDecalFor(B, [0, 0, 0]), hatD = OF.decalOf('head');
     // râu lún phún: chấm tóc màu tối xen kẽ trên vùng hàm (lưới pixel 1/32 đv)
     const stubble = p => {
@@ -1577,21 +1730,61 @@
     parts.push({ name: 'head', bone: 'neck', kind: 'head', prims: headPrims(opts, B).concat(OF.extraOf('head')), decal: (p, n, pr) => pr.owner ? hatD(p, n, pr) : (opts.beard === 'stubble' && pr.tag === 'skull' && stubble(p)) || (pr.tag === 'skull' ? faceLift(n) : hairD(p, n, pr)), pivot: [0, 0, 0], bias: 0.07, biasFront: 0, face: true });
     const hb = hairBackPart(opts, B);
     if (hb) parts.push({ ...hb, kind: 'hairBack', decal: hairDecalFor(B, hb.pivot), bias: 0, biasFront: 0 });
-    // tay & chân (trái = +x): hộp chữ nhật bo nhẹ
+    // tay & chân (trái = +x)
     const lg = lr * 1.35;
     for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
-      mk('upperArm' + side, 'shoulder' + side, 'upperArm', [E([0, -B.armUp * 0.5 + 0.01, 0], [lr, B.armUp * 0.5 + 0.03, lr * 0.95], 'skin', { tag: 'arm', box: lr * 0.45 })], { end: 'elbow' + side, len: B.armUp, tilt: true, bias: 0.012, biasFront: 0.11, seams: [{ p: [0, -B.armUp, 0], dir: [0, -1, 0], w: lr }, { p: [0, 0, 0], dir: [0, 1, 0], w: lr }] });
-      mk('foreArm' + side, 'elbow' + side, 'foreArm', [
-        E([0, -B.armLow * 0.5, 0], [lr * 0.95, B.armLow * 0.5 + 0.015, lr * 0.9], 'skin', { tag: 'arm', box: lr * 0.4 }),
-        E([0, -B.armLow - lr * 0.55, 0.004], [lr * 0.98, lr * 0.95, lr * 0.9], 'skin', { tag: 'hand', box: lr * 0.55 }),
-      ], { end: 'wrist' + side, len: B.armLow, tilt: true, bias: 0.016, biasFront: 0.12, seams: [{ p: [0, 0, 0], dir: [0, 1, 0], w: lr }] });
-      mk('thigh' + side, 'hip' + side, 'thigh', [E([0, -B.thigh * 0.5, 0], [lg, B.thigh * 0.5 + 0.03, lg * 0.95], 'skin', { tag: 'leg', box: lg * 0.3 })], { end: 'knee' + side, len: B.thigh, tilt: true, bias: -0.15, biasFront: 0, seams: [{ p: [0, -B.thigh, 0], dir: [0, -1, 0], w: lg }] });
-      mk('shin' + side, 'knee' + side, 'shin', [
-        E([0, -B.shin * 0.5 + 0.01, 0], [lg * 0.95, B.shin * 0.5 + 0.012, lg * 0.9], 'skin', { tag: 'leg', box: lg * 0.3 }),
-        E([0, -B.shin + 0.005, lg * 0.25], [lg * 0.98, 0.035, lg * 1.25], 'skin', { tag: 'foot', box: 0.03 }),
-      ], { end: 'ankle' + side, len: B.shin, tilt: true, bias: 0.004, biasFront: 0, seams: [{ p: [0, 0, 0], dir: [0, 1, 0], w: lg }] });
+      const upArm = [];
+      if (!B.muscle) {
+        // tay = hộp bo TRÒN HẾT CỠ (bán kính bo ≈ cạnh ngang ngắn) → mặt cắt tròn, đầu bán cầu: nhìn chéo không lộ cạnh hộp
+        upArm.push(E([0, -B.armUp * 0.5 + 0.01, 0], [lr * 0.97, B.armUp * 0.5 + 0.03, lr * 0.95], 'skin', { tag: 'arm', box: lr * 0.94 }));
+      } else {
+        const A = B.armUp;
+        upArm.push(E([0, -0.02, 0], [lr * 1.55, lr * 1.5, lr * 1.45], 'skin', { tag: 'arm' }));                    // cơ vai tròn
+        upArm.push(limb(-A * 0.5, lr * 0.9, A * 0.58, lr * 0.88, 1.0, 'arm'));                                       // cánh tay
+        upArm.push(E([0, -A * 0.36, -lr * 0.25], [lr * 1.08, A * 0.34, lr * 0.92], 'skin', { tag: 'arm' }));          // tam đầu
+        upArm.push(E([0, -A * 0.46, lr * 0.3], [lr * 0.98, A * 0.28, lr * 0.85], 'skin', { tag: 'arm' }));            // nhị đầu
+      }
+      mk('upperArm' + side, 'shoulder' + side, 'upperArm', upArm, { end: 'elbow' + side, len: B.armUp, tilt: true, bias: 0.012, biasFront: 0.11, seams: [{ p: [0, -B.armUp, 0], dir: [0, -1, 0], w: lr }, { p: [0, 0, 0], dir: [0, 1, 0], w: lr }] });
+      const foreArm = [];
+      if (!B.muscle) {
+        foreArm.push(E([0, -B.armLow * 0.5, 0], [lr * 0.92, B.armLow * 0.5 + 0.015, lr * 0.9], 'skin', { tag: 'arm', box: lr * 0.89 }));
+        foreArm.push(E([0, 0, 0], [lr * 0.93, lr * 0.93, lr * 0.91], 'skin', { tag: 'arm' }));          // KHỚP KHUỶU tròn — lấp khe khi gập tay
+        foreArm.push(E([0, -B.armLow - lr * 0.55, 0.004], [lr * 0.98, lr * 0.95, lr * 0.9], 'skin', { tag: 'hand', box: lr * 0.8 }));
+      } else {
+        const F = B.armLow;
+        foreArm.push(limb(-F * 0.5, lr * 0.85, F * 0.56, lr * 0.8, 1.0, 'arm'));                                     // cẳng tay
+        foreArm.push(E([0, -F * 0.27, 0.01], [lr * 1.18, F * 0.3, lr * 1.04], 'skin', { tag: 'arm' }));               // bắp cẳng tay phía khuỷu
+        // bàn tay hộ pháp: mu / lòng bàn tay tròn + 4 ngón cuộn + đốt ngón + ngón cái áp phía trong
+        foreArm.push(E([0, -F - lr * 0.42, 0.0], [lr * 0.98, lr * 0.78, lr * 0.74], 'skin', { tag: 'hand' }));
+        foreArm.push(E([0, -F - lr * 0.98, lr * 0.16], [lr * 0.92, lr * 0.46, lr * 0.66], 'skin', { tag: 'finger' }));
+        for (const fx of [-0.52, -0.17, 0.17, 0.52]) foreArm.push(E([lr * fx, -F - lr * 0.86, lr * 0.5], [lr * 0.24, lr * 0.28, lr * 0.22], 'skin', { tag: 'finger' }));
+        foreArm.push(E([-s * lr * 0.66, -F - lr * 0.62, lr * 0.36], [lr * 0.3, lr * 0.44, lr * 0.3], 'skin', { tag: 'thumb', rot: [0.3, 0, s * 0.5] }));
+      }
+      mk('foreArm' + side, 'elbow' + side, 'foreArm', foreArm, { end: 'wrist' + side, len: B.armLow, tilt: true, bias: 0.016, biasFront: 0.12, seams: [{ p: [0, 0, 0], dir: [0, 1, 0], w: lr }] });
+      const thighP = [];
+      if (!B.muscle) {
+        // chân = hộp bo TRÒN HẾT CỠ như tay (mặt cắt tròn) + khớp hông tròn ở gốc đùi
+        thighP.push(E([0, -B.thigh * 0.5, 0], [lg, B.thigh * 0.5 + 0.03, lg * 0.95], 'skin', { tag: 'leg', box: lg * 0.93 }));
+        thighP.push(E([0, 0, 0], [lg * 0.97, lg * 0.97, lg * 0.93], 'skin', { tag: 'leg' }));
+      } else thighP.push(capsule(-B.thigh * 0.5, lg * 1.12, B.thigh * 0.5 + 0.05, 1.45, 'leg'));                  // đùi: một khối thuôn liền
+      mk('thigh' + side, 'hip' + side, 'thigh', thighP, { end: 'knee' + side, len: B.thigh, tilt: true, bias: -0.15, biasFront: 0, seams: [{ p: [0, -B.thigh, 0], dir: [0, -1, 0], w: lg }] });
+      const shinP = [];
+      if (!B.muscle) {
+        shinP.push(E([0, -B.shin * 0.5 + 0.01, 0], [lg * 0.95, B.shin * 0.5 + 0.012, lg * 0.9], 'skin', { tag: 'leg', box: lg * 0.88 }));
+        shinP.push(E([0, 0, 0], [lg * 0.95, lg * 0.95, lg * 0.91], 'skin', { tag: 'leg' }));            // KHỚP GỐI tròn — không hở khi co chân
+        shinP.push(E([0, -B.shin + 0.005, lg * 0.25], [lg * 0.98, 0.035, lg * 1.25], 'skin', { tag: 'foot', box: 0.03 }));
+      } else {
+        const S2 = B.shin, fy = -S2;
+        shinP.push(capsule(-S2 * 0.5 + 0.01, lg * 0.92, S2 * 0.5 + 0.03, 1.4, 'leg'));                               // cẳng chân thuôn về cổ chân
+        // bàn chân: gót tròn + mu bàn chân + 3 ngón to bè (tag 'toe' → có rãnh giữa các ngón)
+        shinP.push(E([0, fy + 0.045, -lg * 0.1], [lg * 0.78, 0.075, lg * 0.72], 'skin', { tag: 'foot' }));
+        shinP.push(E([0, fy + 0.04, lg * 0.75], [lg * 0.98, 0.07, lg * 1.0], 'skin', { tag: 'foot' }));
+        for (const tx of [-0.55, 0.0, 0.55]) shinP.push(E([lg * tx, fy + 0.022, lg * (1.62 - Math.abs(tx) * 0.22)], [lg * 0.32, 0.052, lg * 0.34], 'skin', { tag: 'toe' }));
+      }
+      mk('shin' + side, 'knee' + side, 'shin', shinP, { end: 'ankle' + side, len: B.shin, tilt: true, bias: 0.004, biasFront: 0, seams: [{ p: [0, 0, 0], dir: [0, 1, 0], w: lg }] });
     }
-    if (OF.skirt) mk('skirt', 'hips', 'skirt', [], { bias: 0.12, biasFront: 0 });
+    // váy đứng TRƯỚC thân áo; mặt NẮP trên của váy bỏ khi vẽ (noCap, xem rasterPart) → không lộ mặt trên hình thang
+    if (OF.skirt) mk('skirt', 'hips', 'skirt', [], { bias: 0.12, biasFront: 0, noCap: true });
     if (OF.coat) mk('coat', 'hips', 'coat', [], { bias: 0, biasFront: -0.24 });     // có dấu (charrig: signed)
     // vũ khí (tay theo vũ khí) + khiên tay trái; socket 'grip' ở giữa nắm tay, mũi theo -Y tới 'tip'
     for (const [id, name] of [[opts.weapon, 'weapon'], [opts.offhand, 'offhand']]) {
@@ -1892,6 +2085,7 @@
     sharp:  { front: ['3...', '.333', '.023', '..12'], three: ['3..', '.33', '.02'], side: ['3', '2'] },                  // sắc, xếch đuôi
     droopy: { front: ['.333', '.023', '3122'], three: ['.33', '.02', '312'], side: ['3', '2', '1'] },                      // rủ, hiền
     sleepy: { front: ['....', '3333', '.122'], three: ['...', '333', '.12'], side: ['.', '3', '2'] },                      // lim dim
+    closed: { front: ['....', '3333', '....'], three: ['...', '333', '...'], side: ['.', '3', '.'] },                      // nhắm mắt: một vạch mi, không tròng
     happy:  { front: ['.33.', '3..3'], three: ['.33', '3..'], side: ['3', '3'] },                                          // cười híp
     cat:    { front: ['3333', '.131', '.131', '.111'], three: ['333', '.13', '.13', '.11'], side: ['3', '3', '1'] },       // đồng tử dọc
     dot:    { front: ['....', '.33.', '.33.'], three: ['...', '.33', '.33'], side: ['.', '3', '3'] },                      // chấm tròn
@@ -1899,6 +2093,38 @@
     // tròng đỏ + đồng tử tối nhỏ, mi dưới đậm; lông mày rậm hình chữ V (brow: 'angry')
     brute:  { front: ['3.....', '.3333.', '.30023', '.30213', '.30113', '..3333'], three: ['3....', '.333.', '.3023', '.3213', '.3113', '..333'], side: ['3', '2', '1', '3'], brow: 'angry' },
   };
+  // ---------- MẶT ORC / VUA GOBLIN (opts.mouth 'roar'; vẽ tay từng điểm ảnh) ----------
+  //  Vẽ TỪNG BỘ PHẬN tại vị trí 3D của nó trên đầu (chiếu theo góc nhìn) → chính diện, 3/4, nghiêng đều đúng chỗ.
+  //  ký tự → (nhóm màu, sắc độ): # viền đậm · d bóng da · m da giữa · l da sáng · e mắt sáng · o mắt cam · p con ngươi
+  //  W nanh trắng · w răng · r miệng đỏ · R họng tối · '.' giữ nguyên. Mẫu mắt vẽ cho mắt bên TRÁI ảnh (đuôi mắt ở cột 0).
+  const ORC_EYE = ['##.....', '.###...', '..#####', '.#eeo##', '..dddd.'];
+  const ORC_NOSE = ['.d.', 'dld', '#d#'];
+  const ORC_MOUTH = ['d#######d', '#W#rRr#W#', '#WRRRRRW#', '.#RrrrR#.', '.#wWwWw#.', '..#####..'];
+  const ORC_MOUTH3 = ['d#####d', '#W#R#W#', '#WRRRW#', '.#RrR#.', '.#wWw#.', '..###..'];
+  const ORC_INK = { '#': ['skin', 4], d: ['skin', 3], m: ['skin', 2], l: ['skin', 0], e: ['eye', 0], o: ['eye', 1], p: ['skin', 4], W: ['white', 0], w: ['white', 1], r: ['blush', 3], R: ['blush', 4] };
+  function orcFace(proj, facing, putSkin, at, opts) {
+    const mid = proj(at(0, -0.3, 0));
+    const stampT = (T, p3, ax, ay, mirror, dropCols = 0) => {
+      const pp = proj(p3), cx = Math.round(pp.x), cy = Math.round(pp.y), w = T[0].length;
+      for (let r = 0; r < T.length; r++) for (let k = dropCols; k < w; k++) {
+        const ink = ORC_INK[T[r][k]]; if (!ink) continue;
+        const dx = k - ax - Math.trunc(dropCols / 2);
+        putSkin(cx + (mirror ? -dx : dx), cy - ay + r, pp.z, ink[0], ink[1]);
+      }
+    };
+    // mắt + lông mày cau: mỗi bên tại vị trí 3D của nó; mắt phía xa (nghiêng) hẹp lại
+    for (const s of [-1, 1]) {
+      const e = at(s * 0.38, -0.2, 0.86), f = facing(e); if (f < 0.3) continue;
+      stampT(ORC_EYE, e, 3, 3, !(proj(e).x < mid.x), f < 0.62 ? 2 : 0);
+    }
+    const nose = at(0, -0.44, 1.0); if (facing(nose) > 0.3) stampT(ORC_NOSE, nose, 1, 1, false);
+    const mouth = at(0, -0.7, 0.9), fm = facing(mouth);
+    if (fm > 0.3) stampT(fm > 0.8 ? ORC_MOUTH : ORC_MOUTH3, mouth, fm > 0.8 ? 4 : 3, 1, false);
+    if (opts.scar) {                                                       // sẹo chéo qua mắt (vệt đỏ sẫm)
+      const sc = at(0.4, -0.2, 0.86);
+      if (facing(sc) > 0.35) { const pp = proj(sc), cx = Math.round(pp.x), cy = Math.round(pp.y); for (let i = 0; i < 7; i++) putSkin(cx - 2 + Math.trunc(i / 2), cy - 3 + i, pp.z, 'blush', 3); }
+    }
+  }
   function faceStamps(part, buf, cell, M, opts, B) {
     const W = cell.w, R = B.headR, hc = B.hc;
     const at = (x, y, z) => [x * R, hc + y * R, z * R];
@@ -1928,6 +2154,7 @@
       }
       return;
     }
+    if (opts.mouth === 'roar') { orcFace(proj, facing, putSkin, at, opts); return; }
     // Mắt đè lên TÓC khi nhìn từ trước / 3/4 (kiểu anime: mái không che mắt — người dùng chốt). Chỉ đè tóc
     // (không đè mũ / mũ sắt), và chỉ lọn tóc sát mặt (không phải khối tóc ở xa phía trước).
     const isHairOver = (x, y, z) => { const i = get(x, y); return i >= 0 && buf.g[i] === GI.hair && buf.z[i] < z + 0.12; };
@@ -2024,6 +2251,7 @@
           minX = Math.min(minX, v[0]); maxX = Math.max(maxX, v[0]); minY = Math.min(minY, v[1]); maxY = Math.max(maxY, v[1]);
         }
       }
+      if (!part.prims.length) { minX = maxX = minY = maxY = 0; }
       const half = Math.ceil(Math.max(-minX, maxX) * PPU) + 2;
       part.cell = { w: half * 2, h: Math.ceil((maxY - minY) * PPU) + 4, px: half, py: Math.ceil(maxY * PPU) + 2 };
       part.rows = part.views.map(() => { const y = atlasH; atlasH += part.cell.h; return y; });
@@ -2072,7 +2300,7 @@
           if (!sx(i) && (Math.round(j - yRibTop) % 3 === 1)) buf.g[a] = -1;
           else if (!sx(i) && Math.round(j - yRibTop) % 3 === 2) buf.t[a] = Math.min(4, buf.t[a] + 1);   // mép dưới xương sườn tối hơn
         } else if (j >= yRibBot && j < yPelvis - 1) { if (!sx(i)) buf.g[a] = -1; }   // bụng rỗng: chỉ cột sống
-        if (sx(i) && j > yRibTop && j < yPelvis && Math.round(j) % 2 === 0) buf.t[a] = Math.min(4, buf.t[a] + 1);   // đốt sống
+        if (buf.g[a] >= 0 && sx(i) && j > yRibTop && j < yPelvis && j % 2 === 0) buf.t[a] = Math.min(4, buf.t[a] + 1);   // đốt sống
       }
       return;
     }
@@ -2216,5 +2444,5 @@
     eyes: { anime: 'To tròn', round: 'Tròn xoe', sharp: 'Sắc lẹm', droopy: 'Hiền', sleepy: 'Lim dim', happy: 'Cười híp', cat: 'Mắt mèo', dot: 'Chấm' },
     beard: { none: 'Không', stubble: 'Lún phún', mustache: 'Ria mép', goatee: 'Râu dê', vandyke: 'Ria + râu dê', full: 'Quai nón', long: 'Râu dài', braided: 'Râu tết' },
   };
-  window.HD2DCharGen = { PPU, ANGLES, PITCH, TILTS, GROUPS, PRESETS, OPTIONS, HAIRSTYLES, HAIR_FAMILY, EYES, WEAPONS, OUTFIT_GEAR, LOOK_ORDER, build, buildProps, palette, preview };
+  window.HD2DCharGen = { PPU, ANGLES, PITCH, TILTS, GROUPS, PRESETS, OPTIONS, HAIRSTYLES, HAIR_FAMILY, HAIR_ALIAS, resolveHair, EYES, WEAPONS, OUTFIT_GEAR, LOOK_ORDER, build, buildProps, palette, preview };
 })();
