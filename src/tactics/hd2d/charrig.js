@@ -91,10 +91,16 @@
             }
           }
           #endif
+          // (Tactics Fantasy) đổ bóng 4 sắc độ vẽ sẵn trong sprite là chính: ánh sáng sân chỉ NHUỘM nhẹ
+          // (nắng mạnh + nhiều đèn làm sprite cháy trắng, mất khối). Màu đèn chuẩn hoá theo độ sáng rồi trộn 35%.
+          { vec3 lit = gl_FragColor.rgb; float la = max(dot(rimAlb, vec3(0.299, 0.587, 0.114)), 0.02);
+            vec3 tint = clamp(lit / max(rimAlb, vec3(0.02)) / max(1.0, dot(lit, vec3(0.299, 0.587, 0.114)) / la), 0.0, 1.4);
+            gl_FragColor.rgb = rimAlb * 1.28 * mix(vec3(1.0), tint, 0.35); }
           #include <fog_fragment>
           gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlash.rgb, uFlash.a);`);
       sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.0, 1.0);');
     };
+    mat.toneMapped = false; // giữ đúng bảng màu pixel art (tone mapping kiểu phim làm nhạt, mất tương phản)
     mat.userData.flash = uFlash.value;
     mat.userData.fade = uFade;
     mat.userData.tex = uTex;
