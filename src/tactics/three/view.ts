@@ -8,6 +8,8 @@
  */
 import * as THREE from "three";
 import { Actor } from "./actor";
+import { FxSystem } from "./fx";
+import { buildArena, type ArenaHandles } from "./arena";
 import "../hd2d/trees.js";
 import { arenaUnit } from "../engine/units";
 import { COLS, ROWS, HALF } from "../engine/hex";
@@ -21,8 +23,6 @@ import { arenaItemURL } from "../itemIcons";
  * Khoảng cách tâm hai ô cạnh nhau. Tỉ lệ như TFT: tướng cao ~0,8–0,9 bề rộng ô, bàn cờ chiếm gần hết khung nhìn.
  */
 export const HEX = 2.7;
-/** Cảnh quanh sân dựng theo ô cũ 1,72 rồi phóng theo HEX. */
-const K = HEX / 1.72;
 const ROW_H = HEX * 0.866;
 export const BENCH_N = 9;
 const BENCH_Z = (ROWS - 1 - 3.5) * ROW_H + HEX * 1.38;
@@ -37,7 +37,11 @@ export const EL_COL: Record<string, string> = {
 const elc = (e: Element | string) => EL_COL[e] ?? "#ffffff";
 
 export interface PlanUnit { uid: number; unitId: string; star: Star; items: string[]; x: number; y: number; bench: number }
-interface Shown { actor: Actor; unitId: string; star: number; key: string; hud: HTMLElement; yaw: number; px: number; pz: number; moving: boolean; flashT?: number }
+interface Shown {
+  actor: Actor; unitId: string; star: number; key: string; hud: HTMLElement; yaw: number; px: number; pz: number; moving: boolean;
+  /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
+  els?: { hp: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement }; hpW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+}
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
   return new THREE.Vector3((x + (y & 1 ? 0.5 : 0) - (COLS - 0.5) / 2) * HEX, 0, (y - (ROWS - 1) / 2) * ROW_H);
@@ -46,53 +50,7 @@ export function benchPos(i: number, enemy = false): THREE.Vector3 {
   return new THREE.Vector3((i - (BENCH_N - 1) / 2) * HEX * 0.98, 0, enemy ? -BENCH_Z : BENCH_Z);
 }
 
-// ------------------------------------------------------------ texture pixel vẽ tay (32 px / đv)
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = 1): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  const g = c.getContext("2d")!;
-  draw(g);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(repeat, repeat);
-  return t;
-}
-let seed = 7;
-const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-/** Mặt đá lát: từng phiến có 4 sắc độ + khe tối, ánh sáng trên-trái. */
-function stoneTex(base: string[]): THREE.CanvasTexture {
-  return canvasTex(64, 64, (g) => {
-    g.fillStyle = base[2]; g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 70; i++) { g.fillStyle = base[Math.floor(rnd() * 3) + 1]; g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1 + Math.floor(rnd() * 3), 1); }
-    for (let i = 0; i < 26; i++) { g.fillStyle = base[0]; g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1, 1); }
-  });
-}
-function grassTex(): THREE.CanvasTexture {
-  const cols = ["#7cc05a", "#5ea446", "#4a8a3a", "#3a6e30", "#2a5426"];
-  return canvasTex(64, 64, (g) => {
-    g.fillStyle = cols[1]; g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 260; i++) { const c = cols[Math.floor(rnd() * 4)]; g.fillStyle = c; const x = Math.floor(rnd() * 64), y = Math.floor(rnd() * 64); g.fillRect(x, y, 1, 2 + Math.floor(rnd() * 2)); }
-    for (let i = 0; i < 14; i++) { g.fillStyle = ["#ffe7a0", "#ffffff", "#ffb0c8"][i % 3]; g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 64), 1, 1); }
-  }, 18);
-}
-function glowTex(): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d")!;
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-// ------------------------------------------------------------ hạt và hiệu ứng ngắn
-interface Fx { obj: THREE.Object3D; t: number; max: number; tick: (k: number, dt: number) => void; done?: () => void }
-interface Shot { mesh: THREE.Object3D; from: THREE.Vector3; to: () => THREE.Vector3; t: number; dur: number; arc: number; trailCol: string; onHit?: () => void }
+const rnd = Math.random;
 
 export class TacticsView {
   readonly renderer: THREE.WebGLRenderer;
@@ -103,13 +61,14 @@ export class TacticsView {
   private props: any;
   private forest: any = null;
   private uTime = { value: 0 };
-  private glow = glowTex();
-  private tiles: THREE.Mesh[] = [];
-  private benchTiles: THREE.Mesh[] = [];
-  private hilite: THREE.Mesh;
+  private arena!: ArenaHandles;
+  private tiles: { x: number; y: number; p: THREE.Vector3 }[] = [];
   private shown = new Map<string, Shown>();
-  private fxs: Fx[] = [];
-  private shots: Shot[] = [];
+  readonly fx: FxSystem;
+  private timers: { at: number; fn: () => void }[] = [];
+  private flickers: THREE.Object3D[] = [];
+  private waves: THREE.Object3D[] = [];
+  private gridK = 0;
   private evIndex = 0;
   private time = 0;
   private shake = 0;
@@ -134,9 +93,15 @@ export class TacticsView {
   /** Tướng đang chọn (viền sáng). */
   selected = -1;
 
+  /** Điện thoại / máy yếu: bắt đầu ở chất lượng vừa. */
+  private readonly mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
+  private pixelRatio: number;
   constructor(host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // khử răng cưa chỉ khi màn có mật độ điểm ảnh thấp (màn cao đã mịn; khử răng cưa rất tốn trên điện thoại)
+    const dpr = window.devicePixelRatio || 1;
+    this.renderer = new THREE.WebGLRenderer({ antialias: dpr < 1.5 && !this.mobile, alpha: false, powerPreference: "high-performance" });
+    this.pixelRatio = Math.min(this.mobile ? 1.5 : 2, dpr);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -148,114 +113,46 @@ export class TacticsView {
     this.hudLayer.className = "tf-hud3d";
     host.append(this.cv, this.hudLayer);
     this.props = window.HD2DRig.createProps(THREE, { PPU: 32 });
+    this.fx = new FxSystem(this.scene, this.camera, this.pixelRatio);
     this.buildWorld();
-    const hl = new THREE.Mesh(new THREE.CylinderGeometry(HEX * 0.5, HEX * 0.5, 0.06, 6), new THREE.MeshBasicMaterial({ color: "#fff2b0", transparent: true, opacity: 0.45, depthWrite: false }));
-    hl.visible = false;
-    this.hilite = hl;
-    this.scene.add(hl);
+    if (this.mobile) this.setQuality(1);
   }
 
   // ------------------------------------------------------------ thế giới
   private buildWorld() {
-    const root = this.scene;
-    const s = new THREE.Group();
-    s.scale.setScalar(K);
-    root.add(s);
-    root.background = this.skyTex();
-    root.fog = new THREE.Fog("#a8c8e0", 34 * K, 80 * K);
-    const hemi = new THREE.HemisphereLight("#dff0ff", "#5a6a40", 1.15);
-    root.add(hemi);
-    const sun = new THREE.DirectionalLight("#fff1d8", 2.3);
-    sun.position.set(-9 * K, 16 * K, 9 * K); // trên-trái-trước, như hướng sáng chung của sprite
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const sc = sun.shadow.camera;
-    sc.left = -12 * K; sc.right = 12 * K; sc.top = 12 * K; sc.bottom = -12 * K; sc.near = 1; sc.far = 50 * K;
-    sun.shadow.bias = -0.0008;
-    root.add(sun, sun.target);
-    // hồ nước
-    const water = new THREE.Mesh(new THREE.CircleGeometry(90, 48), new THREE.MeshStandardMaterial({ color: "#3a8ab8", roughness: 0.25, metalness: 0.1 }));
-    water.rotation.x = -Math.PI / 2; water.position.y = -1.6;
-    s.add(water);
-    // đảo cỏ + bệ đá
-    const grass = new THREE.Mesh(new THREE.CylinderGeometry(15.5, 16.5, 1.8, 40), [new THREE.MeshStandardMaterial({ color: "#7a5a3a", roughness: 1 }), new THREE.MeshStandardMaterial({ map: grassTex(), roughness: 1 }), new THREE.MeshStandardMaterial({ color: "#5a4030" })]);
-    grass.position.y = -0.95; grass.receiveShadow = true;
-    s.add(grass);
-    const plat = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 9.6, 0.5, 6), new THREE.MeshStandardMaterial({ map: stoneTex(["#d8d0c0", "#bab2a2", "#9c9484", "#74705e", "#4a4638"]), roughness: 0.95 }));
-    (plat.material as THREE.MeshStandardMaterial).map!.repeat.set(5, 5);
-    plat.rotation.y = Math.PI / 6;
-    plat.position.y = -0.27; plat.receiveShadow = true; plat.castShadow = true;
-    s.add(plat);
-    // ô lục giác
-    const topA = stoneTex(["#f2e6cc", "#dcccaa", "#c4b08a", "#957f60", "#5e4c38"]);
-    const topB = stoneTex(["#dfe6f2", "#c2cce0", "#a2aec8", "#76809c", "#4a5068"]);
-    const geo = new THREE.CylinderGeometry(HEX * 0.5 - 0.06, HEX * 0.5 + 0.02, 0.16, 6);
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      const mine = y >= HALF;
-      const m = new THREE.Mesh(geo, [new THREE.MeshStandardMaterial({ color: mine ? "#8a7458" : "#6a7488", roughness: 1 }), new THREE.MeshStandardMaterial({ map: mine ? topA : topB, roughness: 0.9 }), new THREE.MeshStandardMaterial({ color: "#3a3428" })]);
-      m.position.copy(hexPos(x, y)); m.position.y = 0.02;
-      m.receiveShadow = true;
-      m.userData = { x, y };
-      root.add(m);
-      this.tiles.push(m);
-    }
-    // vạch chia hai nửa sân
-    const mid = new THREE.Mesh(new THREE.BoxGeometry(COLS * HEX + 1, 0.02, 0.08), new THREE.MeshBasicMaterial({ color: "#fff6d0", transparent: true, opacity: 0.4 }));
-    mid.position.set(0, 0.11, (HALF - 0.5 - (ROWS - 1) / 2) * ROW_H);
-    root.add(mid);
-    // hàng chờ: bệ gỗ
-    const plank = canvasTex(32, 32, (g) => { g.fillStyle = "#a8774a"; g.fillRect(0, 0, 32, 32); g.fillStyle = "#8a5e36"; for (let i = 0; i < 32; i += 8) g.fillRect(0, i, 32, 1); g.fillStyle = "#c8956a"; for (let i = 0; i < 18; i++) g.fillRect(Math.floor(rnd() * 32), Math.floor(rnd() * 32), 3, 1); });
-    for (let i = 0; i < BENCH_N; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(HEX * 0.86, 0.14, HEX * 0.86), [0, 1, 2, 3, 4, 5].map((k) => new THREE.MeshStandardMaterial(k === 2 ? { map: plank, roughness: 1 } : { color: "#6a4a2e", roughness: 1 })));
-      m.position.copy(benchPos(i)); m.position.y = 0.04;
-      m.receiveShadow = true;
-      m.userData = { bench: i };
-      root.add(m);
-      this.benchTiles.push(m);
-      const e = m.clone(); e.position.copy(benchPos(i, true)); e.position.y = 0.04; e.userData = {};
-      root.add(e);
-    }
-    // cây HD-2D (thân 3D vỏ pixel + tán thẻ lá pixel, có gió) và đá quanh đảo
-    seed = 11;
-    this.forest = window.HD2DTrees.create(THREE, { scene: root, uTime: this.uTime });
-    const rockM = new THREE.MeshStandardMaterial({ color: "#8e8a80", roughness: 1, flatShading: true });
-    const kinds = ["oak", "oak", "autumn", "pine"];
-    for (let i = 0; i < 34; i++) {
-      const a = (i / 34) * Math.PI * 2 + rnd() * 0.15, r = 11.4 + rnd() * 3.6;
-      const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (z > 4.5 && Math.abs(x) < 10) continue; // chừa tầm nhìn phía camera
-      if (rnd() < 0.72) this.forest.add({ type: kinds[Math.floor(rnd() * kinds.length)], x: x * K, y: 0, z: z * K, seed: i * 31 + 7, scale: 1.25 + rnd() * 0.5 });
-      else {
-        const rk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.4 + rnd() * 0.7, 0), rockM);
-        rk.position.set(x, 0.1, z); rk.rotation.set(rnd(), rnd(), rnd()); rk.castShadow = true; rk.receiveShadow = true;
-        s.add(rk);
-      }
-    }
-    this.forest.build();
-    // cột cờ + đuốc ở bốn góc bệ
-    const poleM = new THREE.MeshStandardMaterial({ color: "#5a4030", roughness: 1 });
-    const corners: [number, number, string][] = [[-8.6, -6.2, "#c83a3a"], [8.6, -6.2, "#c83a3a"], [-8.6, 6.2, "#3a6ac8"], [8.6, 6.2, "#3a6ac8"]];
-    for (const [x, z, col] of corners) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 6), poleM); pole.position.set(x, 1.7, z); pole.castShadow = true;
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.7), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide, roughness: 1 }));
-      flag.position.set(x + (x < 0 ? 0.6 : -0.6), 3, z); flag.castShadow = true;
-      flag.userData.wave = true;
-      const fire = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: "#ffb050", blending: THREE.AdditiveBlending, depthWrite: false }));
-      fire.position.set(x, 3.55, z); fire.scale.setScalar(0.9); fire.userData.flicker = true;
-      s.add(pole, flag, fire);
-    }
+    this.forest = window.HD2DTrees.create(THREE, { scene: this.scene, uTime: this.uTime });
+    this.arena = buildArena(this.scene, { hex: HEX, cols: COLS, rows: ROWS, half: HALF, benchN: BENCH_N, pos: hexPos, benchPos, forest: this.forest });
+    this.flickers = this.arena.flickers;
+    this.waves = this.arena.waves;
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) this.tiles.push({ x, y, p: hexPos(x, y) });
   }
 
-  private skyTex(): THREE.Texture {
-    const c = document.createElement("canvas");
-    c.width = 4; c.height = 256;
-    const g = c.getContext("2d")!;
-    const gr = g.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, "#4a7ec8"); gr.addColorStop(0.55, "#9cc8ec"); gr.addColorStop(1, "#e8f0e8");
-    g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+  // ------------------------------------------------------------ chất lượng (tự hạ khi máy chậm)
+  private quality = 2;
+  private fpsAcc = 0; private fpsN = 0; private fpsWait = 3;
+  /** 2 đầy đủ · 1 vừa (bóng 1024, ít hạt, không đèn loé) · 0 thấp (không bóng, độ phân giải 0,8). */
+  setQuality(q: number) {
+    this.quality = q;
+    this.fx.quality = q;
+    const sun = this.scene.children.find((o) => o.userData.isSun) as THREE.DirectionalLight | undefined;
+    if (sun) {
+      const size = q >= 2 ? 2048 : 1024;
+      if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null as unknown as THREE.WebGLRenderTarget; }
+    }
+    this.renderer.shadowMap.enabled = q >= 1;
+    const pr = q >= 2 ? this.pixelRatio : q === 1 ? Math.min(this.pixelRatio, 1.25) : Math.min(this.pixelRatio, 0.85);
+    this.renderer.setPixelRatio(pr);
+    this.fx.setPixelRatio(pr);
+    this.renderer.setSize(this.w, this.h, false);
+  }
+  /** Đo FPS vài giây một lần; chậm thì hạ chất lượng một bậc (không nâng lại để khỏi giật qua lại). */
+  private autoQuality(dt: number) {
+    if (this.fpsWait > 0) { this.fpsWait -= dt; return; }
+    this.fpsAcc += dt; this.fpsN++;
+    if (this.fpsAcc < 2.5) return;
+    const fps = this.fpsN / this.fpsAcc;
+    this.fpsAcc = 0; this.fpsN = 0;
+    if (fps < 42 && this.quality > 0) { this.setQuality(this.quality - 1); this.fpsWait = 2; }
   }
 
   // ------------------------------------------------------------ kích thước, camera
@@ -298,7 +195,7 @@ export class TacticsView {
     const g = this.ground(px, py);
     if (!g) return null;
     let best: { x: number; y: number } | null = null, bd = HEX * 0.56;
-    for (const t of this.tiles) { const d = Math.hypot(t.position.x - g.x, t.position.z - g.z); if (d < bd) { bd = d; best = { x: t.userData.x, y: t.userData.y }; } }
+    for (const t of this.tiles) { const d = Math.hypot(t.p.x - g.x, t.p.z - g.z); if (d < bd) { bd = d; best = { x: t.x, y: t.y }; } }
     return best;
   }
   benchAt(px: number, py: number): number {
@@ -356,6 +253,8 @@ export class TacticsView {
     const u = arenaUnit(s.unitId)!;
     s.hud.className = `tf-uhud ${enemy ? "foe" : "ally"} c${u.cost}`;
     s.hud.innerHTML = `<div class="st" style="color:${STAR_COL[s.star]}">${"★".repeat(s.star)}</div><div class="hp"><i class="sh"></i><i class="v"></i></div><div class="mp"><i></i></div><div class="its"></div>`;
+    s.els = { hp: s.hud.querySelector(".hp .v") as HTMLElement, sh: s.hud.querySelector(".hp .sh") as HTMLElement, mp: s.hud.querySelector(".mp i") as HTMLElement, its: s.hud.querySelector(".its") as HTMLElement };
+    s.hpW = s.shW = s.mpW = -1; s.itemSig = undefined;
   }
   private drop(key: string) {
     const s = this.shown.get(key);
@@ -368,8 +267,9 @@ export class TacticsView {
   starUp(uid: number, star: number) {
     const s = this.shown.get(`p:${uid}`);
     if (!s) return;
-    this.burst(new THREE.Vector3(s.px, 0.4, s.pz), STAR_COL[star], 26, 2.2, 1.8);
-    this.ring(new THREE.Vector3(s.px, 0.08, s.pz), STAR_COL[star], 1.4, 0.6);
+    const p = new THREE.Vector3(s.px, 0, s.pz);
+    this.fx.column(p, star >= 3 ? "light" : "ice", 4);
+    this.fx.rune(p, star >= 3 ? "light" : "ice", 2.6, 0.8);
     s.actor.cheer();
   }
 
@@ -441,10 +341,7 @@ export class TacticsView {
     for (const k of [...this.shown.keys()]) if (k.startsWith("f:") || k.startsWith("e:")) this.drop(k);
     for (const s of this.shown.values()) s.actor.setVisible(!b);
     for (const s of this.shown.values()) s.hud.style.display = b ? "none" : "";
-    for (const f of this.fxs) this.scene.remove(f.obj);
-    this.fxs = [];
-    for (const s of this.shots) this.scene.remove(s.mesh);
-    this.shots = [];
+    this.fx.clear();
     this.introT = b ? INTRO : 0;
     if (b) {
       this.prewarm(b.fighters.map((f) => f.unit.id));
@@ -474,20 +371,24 @@ export class TacticsView {
     const s = this.shownOf(uid);
     return s ? new THREE.Vector3(s.px, s.actor.height * k, s.pz) : new THREE.Vector3();
   }
+  /** Hẹn giờ theo đồng hồ của view (dừng khi tab ẩn, không dồn hàng như setTimeout). */
+  private later(sec: number, fn: () => void) { this.timers.push({ at: this.time + sec, fn }); }
 
   private onEvent(e: CombatEvent, b: ArenaBattle) {
     switch (e.t) {
       case "attack": {
         const a = this.shownOf(e.from), t = b.fighters.find((x) => x.uid === e.to);
         if (!a || !t) return;
-        const hitIn = a.actor.attack(this.battle ? this.battle.attackSpeed(b.fighters.find((x) => x.uid === e.from)!) : 1);
+        const src = b.fighters.find((x) => x.uid === e.from);
+        const hitIn = a.actor.attack(src ? b.attackSpeed(src) : 1);
         if (e.ranged) {
           const cls = a.actor.weaponClass;
-          const kind = cls === "bow" ? "arrow" : cls === "wand" || cls === "staff" ? "orb" : "orb";
-          setTimeout(() => this.shoot(a, e.to, kind, elc(e.el)), Math.max(0, hitIn * 600));
-        } else {
-          setTimeout(() => { const p = this.bodyPt(e.to); this.slash(p, elc(e.el), a.yaw); }, Math.max(0, hitIn * 900));
-        }
+          this.later(Math.max(0, hitIn * 0.6), () => {
+            const from = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
+            const to = () => this.bodyPt(e.to);
+            this.fx.projectile(from, to, e.el, Math.max(0.12, from.distanceTo(to()) * 0.045), cls === "bow" ? 0.5 : 0.2, cls === "staff");
+          });
+        } else this.later(Math.max(0, hitIn * 0.9), () => this.fx.slash(this.bodyPt(e.to), e.el, 1.5));
         break;
       }
       case "hit": {
@@ -495,8 +396,8 @@ export class TacticsView {
         if (!s || e.amount <= 0) return;
         s.actor.hurt(e.crit || e.amount > 300);
         this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
-        this.burst(this.bodyPt(e.uid), e.magic ? "#9ad0ff" : "#ffd2a0", e.crit ? 8 : 3, 0.9, 0.6);
-        if (e.crit) this.shake = Math.max(this.shake, 0.12);
+        this.fx.hit(this.bodyPt(e.uid), e.el, e.magic, e.crit);
+        if (e.crit) this.shake = Math.max(this.shake, 0.1);
         break;
       }
       case "miss": {
@@ -508,22 +409,21 @@ export class TacticsView {
         const s = this.shownOf(e.uid);
         if (!s || e.amount < 8) return;
         this.text(new THREE.Vector3(s.px, s.actor.height + 0.3, s.pz), `+${e.amount}`, "heal", false);
-        this.rise(new THREE.Vector3(s.px, 0.2, s.pz), "#8affa0", 6);
+        if (e.amount >= 40) this.fx.heal(new THREE.Vector3(s.px, 0.2, s.pz), 1);
         break;
       }
       case "shield": {
         const s = this.shownOf(e.uid);
-        if (s) this.bubble(s, "#cfe8ff");
+        if (s) this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.2);
         break;
       }
       case "cast": {
         const s = this.shownOf(e.uid);
         if (!s) return;
         s.actor.cast();
-        const col = elc(e.spell.el);
-        this.ring(new THREE.Vector3(s.px, 0.08, s.pz), col, 1.2, 0.5);
-        this.rise(new THREE.Vector3(s.px, 0.1, s.pz), col, 10);
-        this.castLabel(s, `${e.spell.icon} ${e.spell.name}`, col);
+        const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
+        this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
+        this.castLabel(s, `${e.spell.icon} ${e.spell.name}`, elc(e.spell.el));
         break;
       }
       case "vfx": this.vfx(e.kind, e.at, e.el, e.radius, e.from); break;
@@ -531,20 +431,20 @@ export class TacticsView {
         const s = this.shownOf(e.uid);
         if (!s) return;
         s.actor.die();
-        this.burst(this.bodyPt(e.uid, 0.4), "#e8e0ff", 18, 2, 1.2);
+        this.fx.death(new THREE.Vector3(s.px, 0, s.pz), !(s.hud.classList.contains("foe")));
         break;
       }
       case "revive": {
         const s = this.shownOf(e.uid);
         if (!s) return;
         s.actor.revive();
-        this.rise(new THREE.Vector3(s.px, 0.1, s.pz), "#ffe89a", 18);
+        this.fx.column(new THREE.Vector3(s.px, 0, s.pz), "light", 5);
         this.text(new THREE.Vector3(s.px, s.actor.height + 0.4, s.pz), "Hồi sinh!", "heal", true);
         break;
       }
       case "spawn": {
         const f = b.fighters.find((x) => x.uid === e.uid);
-        if (f) { const p = hexPos(f.x, f.y); this.burst(p.setY(0.3), "#d8d0e8", 14, 1.4, 0.9); }
+        if (f) { const p = hexPos(f.x, f.y); this.fx.dust(p, 10); this.fx.rune(p, f.unit.origin, 1.8, 0.5); }
         break;
       }
       case "loot": {
@@ -558,137 +458,33 @@ export class TacticsView {
   }
 
   private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }) {
-    const col = elc(el);
     const p = hexPos(at.x, at.y);
-    const r = Math.max(1, radius) * HEX * 0.9;
+    const r = Math.max(0.6, radius) * HEX * 0.9;
+    const fp = from ? hexPos(from.x, from.y) : null;
     switch (kind) {
-      case "ring": this.ring(p.clone().setY(0.1), col, r, 0.55); this.burst(p.clone().setY(0.5), col, 16, r * 1.2, 1); break;
-      case "meteor": this.meteor(p, col, r); break;
-      case "bolt": if (from) this.fly(hexPos(from.x, from.y).setY(1), p.clone().setY(0.9), col, "orb", 0.22); break;
-      case "chain": if (from) this.zap(hexPos(from.x, from.y).setY(0.9), p.clone().setY(0.9), col); break;
-      case "beam": if (from) this.beam(hexPos(from.x, from.y).setY(0.9), p.clone().setY(0.9), col); break;
-      case "slash": this.slash(p.clone().setY(0.9), col, from ? Math.atan2(p.x - hexPos(from.x, from.y).x, p.z - hexPos(from.x, from.y).z) : 0, 1.5); break;
-      case "volley": for (let i = 0; i < 10; i++) { const a = rnd() * Math.PI * 2, rr = rnd() * r; const to = p.clone().add(new THREE.Vector3(Math.cos(a) * rr, 0.1, Math.sin(a) * rr)); setTimeout(() => this.fly(to.clone().add(new THREE.Vector3(-1.5, 7, 2)), to, col, "arrow", 0.32), i * 35); } break;
-      case "pillar": this.rise(p.clone().setY(0.1), col, 14); this.column(p, col); break;
-      case "zone": this.zone(p, col, r); break;
-      case "swap": if (from) { this.burst(hexPos(from.x, from.y).setY(0.7), col, 12, 1.2, 0.8); this.burst(p.clone().setY(0.7), col, 12, 1.2, 0.8); } break;
-      case "leap": if (from) this.burst(hexPos(from.x, from.y).setY(0.2), "#e8e0d0", 10, 1, 0.6); break;
-      default: this.burst(p.clone().setY(0.6), col, 10, 1.2, 0.8);
+      case "ring": this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.6); if (radius >= 2) this.shake = Math.max(this.shake, 0.15); break;
+      case "meteor": this.fx.meteor(p, el, r, () => { this.shake = Math.max(this.shake, 0.22); }); break;
+      case "bolt": if (fp) this.fx.projectile(fp.setY(1.2), () => p.clone().setY(1), el, 0.22, 0.3, true); break;
+      case "chain": if (fp) this.fx.zap(fp.setY(1.1), p.clone().setY(1.1), el); break;
+      case "beam": if (fp) { const dir = p.clone().sub(fp).setY(0).normalize(); this.fx.beam(fp.clone().setY(1), fp.clone().addScaledVector(dir, HEX * 6).setY(1), el); } break;
+      case "slash": this.fx.slash(p.clone().setY(1.1), el, 2.2, true); break;
+      case "volley": for (let i = 0; i < 8; i++) { const a = rnd() * Math.PI * 2, rr = rnd() * r; const to = p.clone().add(new THREE.Vector3(Math.cos(a) * rr, 0.1, Math.sin(a) * rr)); this.later(i * 0.04, () => this.fx.projectile(to.clone().add(new THREE.Vector3(-2, 9, 2.5)), () => to, el, 0.32, 0, false)); } break;
+      case "pillar": this.fx.column(p, el, 6); break;
+      case "zone": this.fx.zone(p, el, r, 2.2); break;
+      case "swap": if (fp) { this.fx.burstParticles(fp.setY(0.8), el, 10, 1.6); this.fx.burstParticles(p.clone().setY(0.8), el, 10, 1.6); } break;
+      case "leap": if (fp) { this.fx.dust(fp, 8); this.later(0.4, () => this.fx.dust(p, 10)); } break;
+      default: this.fx.burstParticles(p.clone().setY(0.8), el, 8, 1.6);
     }
   }
 
-  // ------------------------------------------------------------ hiệu ứng
-  private spriteM(col: string, op = 1) { return new THREE.SpriteMaterial({ map: this.glow, color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }); }
-  private add(obj: THREE.Object3D, max: number, tick: Fx["tick"], done?: () => void) { this.scene.add(obj); this.fxs.push({ obj, t: 0, max, tick, done }); }
-  burst(at: THREE.Vector3, col: string, n: number, spread: number, life: number) {
-    for (let i = 0; i < n; i++) {
-      const sp = new THREE.Sprite(this.spriteM(col));
-      const v = new THREE.Vector3((rnd() - 0.5) * spread * 2, rnd() * spread * 1.6 + 0.3, (rnd() - 0.5) * spread * 2);
-      const sz = 0.12 + rnd() * 0.16;
-      sp.position.copy(at); sp.scale.setScalar(sz);
-      this.add(sp, life * (0.6 + rnd() * 0.5), (k, dt) => { sp.position.addScaledVector(v, dt); v.y -= 4 * dt; v.multiplyScalar(1 - dt * 2); (sp.material as THREE.SpriteMaterial).opacity = 1 - k; sp.scale.setScalar(sz * (1 - k * 0.5)); });
-    }
-  }
-  rise(at: THREE.Vector3, col: string, n: number) {
-    for (let i = 0; i < n; i++) {
-      const sp = new THREE.Sprite(this.spriteM(col));
-      const o = new THREE.Vector3((rnd() - 0.5) * 1, 0, (rnd() - 0.5) * 1);
-      const sz = 0.12 + rnd() * 0.14, vy = 1.2 + rnd() * 1.6;
-      sp.position.copy(at).add(o); sp.scale.setScalar(sz);
-      this.add(sp, 0.7 + rnd() * 0.5, (k, dt) => { sp.position.y += vy * dt; (sp.material as THREE.SpriteMaterial).opacity = Math.sin(k * Math.PI); });
-    }
-  }
-  ring(at: THREE.Vector3, col: string, r: number, life: number) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    m.rotation.x = -Math.PI / 2; m.position.copy(at);
-    this.add(m, life, (k) => { m.scale.setScalar(0.2 + r * (1 - (1 - k) ** 3)); (m.material as THREE.MeshBasicMaterial).opacity = 1 - k; }, () => { m.geometry.dispose(); });
-  }
-  private zone(at: THREE.Vector3, col: string, r: number) {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.rotation.x = -Math.PI / 2; m.position.copy(at).setY(0.13);
-    this.add(m, 1.6, (k) => { (m.material as THREE.MeshBasicMaterial).opacity = 0.32 * Math.sin(k * Math.PI) * (0.75 + 0.25 * Math.sin(k * 30)); }, () => m.geometry.dispose());
-    this.rise(at.clone().setY(0.1), col, 8);
-  }
-  private column(at: THREE.Vector3, col: string) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 5, 16, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    m.position.copy(at).setY(2.5);
-    this.add(m, 0.6, (k) => { (m.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - k); m.scale.set(1 - k * 0.6, 1, 1 - k * 0.6); }, () => m.geometry.dispose());
-  }
-  private bubble(s: Shown, col: string) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(s.actor.height * 0.55, 20, 14), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.add(m, 0.6, (k) => { m.position.set(s.px, s.actor.height * 0.5, s.pz); m.scale.setScalar(0.7 + k * 0.4); (m.material as THREE.MeshBasicMaterial).opacity = 0.3 * (1 - k); }, () => m.geometry.dispose());
-  }
-  slash(at: THREE.Vector3, col: string, yaw: number, size = 1) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.55 * size, 0.75 * size, 24, 1, 0, Math.PI * 0.9), new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    m.position.copy(at);
-    m.rotation.set(0, yaw, rnd() * Math.PI);
-    const w = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    w.scale.setScalar(0.85);
-    m.add(w);
-    this.add(m, 0.22, (k) => { m.rotation.z += 0.25; (m.material as THREE.MeshBasicMaterial).opacity = 1 - k; (w.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.8; m.scale.setScalar(1 + k * 0.3); }, () => m.geometry.dispose());
-  }
-  private meteor(at: THREE.Vector3, col: string, r: number) {
-    const ball = new THREE.Sprite(this.spriteM(col));
-    ball.scale.setScalar(1.3);
-    const from = at.clone().add(new THREE.Vector3(-2.5, 9, 1.5));
-    this.add(ball, 0.38, (k) => { ball.position.lerpVectors(from, at, k * k); if (Math.random() < 0.7) this.burst(ball.position, col, 1, 0.2, 0.3); }, () => {
-      this.ring(at.clone().setY(0.1), col, r, 0.55);
-      this.ring(at.clone().setY(0.12), "#ffffff", r * 0.6, 0.35);
-      this.burst(at.clone().setY(0.4), col, 24, r, 1);
-      this.shake = Math.max(this.shake, 0.25);
-    });
-  }
-  private beam(a: THREE.Vector3, b: THREE.Vector3, col: string) {
-    const dir = b.clone().sub(a), len = Math.max(HEX * 6, dir.length());
-    dir.normalize();
-    const end = a.clone().addScaledVector(dir, len);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, len, 12, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.copy(a).lerp(end, 0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, len, 8, 1, true), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.add(core);
-    this.add(m, 0.4, (k) => { (m.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - k); (core.material as THREE.MeshBasicMaterial).opacity = 1 - k; m.scale.set(1 - k * 0.7, 1, 1 - k * 0.7); }, () => m.geometry.dispose());
-  }
-  private zap(a: THREE.Vector3, b: THREE.Vector3, col: string) {
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 8; i++) { const p = a.clone().lerp(b, i / 8); if (i && i < 8) p.add(new THREE.Vector3((rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5)); pts.push(p); }
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending }));
-    this.add(line, 0.25, (k) => { (line.material as THREE.LineBasicMaterial).opacity = 1 - k; }, () => geo.dispose());
-    this.burst(b, col, 5, 0.6, 0.4);
-  }
-  private shoot(a: Shown, toUid: number, kind: "arrow" | "orb", col: string) {
-    const from = new THREE.Vector3(a.px, a.actor.height * 0.6, a.pz);
-    const target = () => this.bodyPt(toUid);
-    this.fly(from, target, col, kind, Math.max(0.12, from.distanceTo(target()) * 0.045));
-  }
-  private fly(from: THREE.Vector3, to: THREE.Vector3 | (() => THREE.Vector3), col: string, kind: "arrow" | "orb", dur: number) {
-    let mesh: THREE.Object3D;
-    if (kind === "arrow") {
-      const g = new THREE.Group();
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.7), new THREE.MeshBasicMaterial({ color: "#f4e8d0" }));
-      const tip = new THREE.Sprite(this.spriteM(col)); tip.scale.setScalar(0.35); tip.position.z = 0.35;
-      g.add(shaft, tip);
-      mesh = g;
-    } else {
-      const s = new THREE.Sprite(this.spriteM(col)); s.scale.setScalar(0.55);
-      const c = new THREE.Sprite(this.spriteM("#ffffff")); c.scale.setScalar(0.5);
-      s.add(c);
-      mesh = s;
-    }
-    mesh.position.copy(from);
-    this.scene.add(mesh);
-    this.shots.push({ mesh, from: from.clone(), to: typeof to === "function" ? to : () => to, t: 0, dur, arc: kind === "arrow" ? 0.6 : 0.2, trailCol: col });
-  }
   private castLabel(s: Shown, text: string, col: string) {
     const el = document.createElement("div");
     el.className = "tf-cast";
     el.style.setProperty("--c", col);
     el.textContent = text;
     this.hudLayer.append(el);
-    const p = new THREE.Vector3(s.px, s.actor.height + 0.65, s.pz);
-    const place = () => { const c = this.project(p); el.style.transform = `translate(${c.x}px, ${c.y}px)`; };
-    place();
+    const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.9, s.pz));
+    el.style.transform = `translate(${c.x}px, ${c.y}px)`;
     setTimeout(() => el.remove(), 1100);
   }
   /** Số bay lên (sát thương, hồi máu…). */
@@ -712,40 +508,20 @@ export class TacticsView {
     if (this.battle) this.syncBattle(dt, seen);
     else this.syncPlan(dt, seen);
     for (const k of [...this.shown.keys()]) if (!seen.has(k) && !(this.battle && k.startsWith("p:"))) this.drop(k);
-    // hiệu ứng
-    for (let i = this.fxs.length - 1; i >= 0; i--) {
-      const f = this.fxs[i];
-      f.t += dt;
-      const k = Math.min(1, f.t / f.max);
-      f.tick(k, dt);
-      if (k >= 1) { this.scene.remove(f.obj); f.done?.(); this.fxs.splice(i, 1); }
-    }
-    for (let i = this.shots.length - 1; i >= 0; i--) {
-      const s = this.shots[i];
-      s.t += dt;
-      const k = Math.min(1, s.t / s.dur);
-      const to = s.to();
-      const p = s.from.clone().lerp(to, k);
-      p.y += Math.sin(k * Math.PI) * s.arc;
-      const prev = s.mesh.position.clone();
-      s.mesh.position.copy(p);
-      if (p.distanceToSquared(prev) > 1e-6) s.mesh.lookAt(p.clone().add(p.clone().sub(prev)));
-      if (Math.random() < 0.6) this.burst(p, s.trailCol, 1, 0.1, 0.25);
-      if (k >= 1) { this.scene.remove(s.mesh); this.burst(to, s.trailCol, 6, 0.8, 0.5); this.shots.splice(i, 1); }
-    }
+    // hẹn giờ của hiệu ứng, FX, cây, cờ, đuốc
+    for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); t.fn(); }
+    this.fx.update(dt);
     this.uTime.value = this.time;
     this.forest?.update(this.camera, this.camLook);
-    // gió phất cờ, đuốc lập loè
-    this.scene.traverse((o) => {
-      if (o.userData.flicker) o.scale.setScalar(0.85 + Math.sin(this.time * 13 + o.position.x) * 0.08 + Math.random() * 0.06);
-      else if (o.userData.wave) o.rotation.y = Math.sin(this.time * 2.4 + o.position.x) * 0.25;
-    });
+    for (const o of this.flickers) o.scale.setScalar(0.85 + Math.sin(this.time * 13 + o.position.x) * 0.08 + Math.random() * 0.06);
+    for (const o of this.waves) o.rotation.y = Math.sin(this.time * 2.4 + o.position.x) * 0.25;
+    this.autoQuality(dt);
     // rung màn hình
     this.shake = Math.max(0, this.shake - dt);
     const sh = this.shake * 0.35;
     this.camera.position.set(this.camBase.x + (Math.random() - 0.5) * sh, this.camBase.y + (Math.random() - 0.5) * sh, this.camBase.z);
     this.camera.lookAt(this.camLook);
-    this.hilight();
+    this.hilight(dt);
     this.renderer.render(this.scene, this.camera);
     this.placeHud();
   }
@@ -766,11 +542,9 @@ export class TacticsView {
       s.actor.update(dt, { x: s.px, y: lifted, z: s.pz, yaw: enemy ? 0 : Math.PI, camYaw: 0, moving: moving && !lifted });
       s.hud.classList.toggle("sel", this.selected === u.uid && !enemy);
       s.hud.classList.toggle("tgt", this.itemTarget === u.uid && !enemy);
-      const its = s.hud.querySelector(".its")!;
       const sig = u.items.join(",");
-      if (its.getAttribute("data-s") !== sig) { its.setAttribute("data-s", sig); its.innerHTML = u.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
-      const v = s.hud.querySelector(".hp .v") as HTMLElement;
-      v.style.width = "100%";
+      if (s.itemSig !== sig) { s.itemSig = sig; s.els!.its.innerHTML = u.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
+      if (s.hpW !== 100) { s.hpW = 100; s.els!.hp.style.width = "100%"; }
     };
     for (const u of this.plan.mine) put(u, `p:${u.uid}`, false);
     for (const u of this.plan.enemy) put(u, `e:${u.uid}`, true);
@@ -797,23 +571,27 @@ export class TacticsView {
         const i = foes.indexOf(f);
         const k = Math.max(0, Math.min(1, (INTRO - this.introT) / 0.5 - i * 0.08));
         y += (1 - k * k) * 9;
-        if (k > 0.97 && !s.actor.isDead && !(s as any).landed) { (s as any).landed = true; this.burst(p.clone().setY(0.1), "#e8e0d0", 8, 0.8, 0.5); }
+        if (k > 0.97 && !s.actor.isDead && !(s as any).landed) { (s as any).landed = true; this.fx.dust(p, 8); }
       }
       s.actor.setStun(f.alive && f.stun > b.time);
       s.actor.update(dt, { x: p.x, y, z: p.z, yaw: s.yaw, camYaw: 0, moving: moving && f.alive });
       // thanh máu, khiên, năng lượng
       const sh = f.shields.reduce((a, x) => a + (x.until > b.time ? x.amt : 0), 0);
       const tot = Math.max(f.maxHp, f.hp + sh);
-      (s.hud.querySelector(".hp .v") as HTMLElement).style.width = `${(Math.max(0, f.hp) / tot) * 100}%`;
-      const shEl = s.hud.querySelector(".hp .sh") as HTMLElement;
-      shEl.style.left = `${(Math.max(0, f.hp) / tot) * 100}%`; shEl.style.width = `${(sh / tot) * 100}%`;
-      (s.hud.querySelector(".mp i") as HTMLElement).style.width = f.unit.spell.passive ? "100%" : `${(f.mana / Math.max(1, f.maxMana)) * 100}%`;
-      s.hud.style.display = f.alive ? "" : "none";
-      s.hud.classList.toggle("stun", f.alive && f.stun > b.time);
-      const its = s.hud.querySelector(".its")!;
+      // chỉ đụng DOM khi số thay đổi (điện thoại: đổi style mỗi khung rất tốn)
+      const hpW = Math.round((Math.max(0, f.hp) / tot) * 200) / 2, shW = Math.round((sh / tot) * 200) / 2;
+      const mpW = f.unit.spell.passive ? 100 : Math.round((f.mana / Math.max(1, f.maxMana)) * 50) * 2;
+      const E = s.els!;
+      if (hpW !== s.hpW) { s.hpW = hpW; E.hp.style.width = `${hpW}%`; E.sh.style.left = `${hpW}%`; }
+      if (shW !== s.shW) { s.shW = shW; E.sh.style.width = `${shW}%`; }
+      if (mpW !== s.mpW) { s.mpW = mpW; E.mp.style.width = `${mpW}%`; }
+      const disp = f.alive ? "" : "none";
+      if (s.hud.style.display !== disp) s.hud.style.display = disp;
+      const stun = f.alive && f.stun > b.time;
+      if (stun !== s.stunned) { s.stunned = stun; s.hud.classList.toggle("stun", stun); }
       const sig = f.items.join(",");
-      if (its.getAttribute("data-s") !== sig) { its.setAttribute("data-s", sig); its.innerHTML = f.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
-      if (f.alive && f.stun > b.time && Math.random() < dt * 6) this.burst(new THREE.Vector3(p.x, s.actor.height + 0.15, p.z), "#ffe14a", 1, 0.3, 0.4);
+      if (s.itemSig !== sig) { s.itemSig = sig; E.its.innerHTML = f.items.map((i) => `<img src="${arenaItemURL(i, 2)}" alt="">`).join(""); }
+      if (f.alive && f.stun > b.time && Math.random() < dt * 5) this.fx.burstParticles(new THREE.Vector3(p.x, s.actor.height + 0.6, p.z), "lightning", 1, 0.6, 0.4, 0.1, 0.2, 0);
     }
   }
 
@@ -825,20 +603,24 @@ export class TacticsView {
     for (const s of this.shown.values()) {
       if (s.hud.style.display === "none") continue;
       const c = this.project(new THREE.Vector3(s.px, s.actor.height + 0.62 + (this.drag && s.key === `p:${this.drag.uid}` ? 0.9 : 0), s.pz));
-      s.hud.style.transform = `translate(${Math.round(c.x)}px, ${Math.round(c.y)}px)`;
+      const x = Math.round(c.x), y = Math.round(c.y);
+      if (x !== s.lastX || y !== s.lastY) { s.lastX = x; s.lastY = y; s.hud.style.transform = `translate(${x}px, ${y}px)`; }
     }
   }
 
-  private hilight() {
-    const h = this.hilite;
-    if (this.drag && this.dropHex) { h.visible = true; h.position.copy(hexPos(this.dropHex.x, this.dropHex.y)).setY(0.13); h.scale.set(1, 1, 1); }
-    else if (this.drag && this.dropBench >= 0) { h.visible = true; h.position.copy(benchPos(this.dropBench)).setY(0.14); }
-    else h.visible = false;
-    for (const t of this.tiles) {
-      const m = (t.material as THREE.MeshStandardMaterial[])[1];
-      const mine = t.userData.y >= HALF;
-      m.emissive.set(this.drag && mine && !this.battle ? "#3a2a10" : "#000000");
+  /** Lưới ô chỉ hiện mờ khi đang cầm tướng (như TFT); ô dưới tay sáng lên. */
+  private hilight(dt = 1 / 60) {
+    const want = this.drag && !this.battle ? 1 : 0;
+    this.gridK += (want - this.gridK) * Math.min(1, dt * 10);
+    for (const g of [this.arena.gridMine, this.arena.gridFoe]) {
+      const op = this.gridK * (g.userData.max as number);
+      (g.material as THREE.MeshBasicMaterial).opacity = op;
+      g.visible = op > 0.01;
     }
+    const h = this.arena.hover;
+    if (this.drag && this.dropHex) { h.visible = true; h.position.copy(hexPos(this.dropHex.x, this.dropHex.y)).setY(0.04); }
+    else if (this.drag && this.dropBench >= 0) { h.visible = true; h.position.copy(benchPos(this.dropBench)).setY(0.07); }
+    else h.visible = false;
   }
 
   // ------------------------------------------------------------ Chợ Tướng (xoay vòng)
@@ -855,14 +637,15 @@ export class TacticsView {
       s.hud.classList.add("car");
       const img = document.createElement("img");
       img.src = arenaItemURL(sl.item, 2);
-      s.hud.querySelector(".its")!.replaceChildren(img);
+      s.els!.its.replaceChildren(img);
+      s.itemSig = "car";
       return { s, idx, taken: sl.takenBy !== null };
     });
     this.carousel = { root, slots: list };
   }
   updateCarousel(taken: (number | null)[]) {
     if (!this.carousel) return;
-    for (const sl of this.carousel.slots) if (taken[sl.idx] !== null && !sl.taken) { sl.taken = true; this.burst(new THREE.Vector3(sl.s.px, 0.6, sl.s.pz), "#ffe89a", 12, 1, 0.7); }
+    for (const sl of this.carousel.slots) if (taken[sl.idx] !== null && !sl.taken) { sl.taken = true; this.fx.burstParticles(new THREE.Vector3(sl.s.px, 0.6, sl.s.pz), "light", 12, 1.6); }
   }
   carouselAt(px: number, py: number): number {
     const s = this.pickShown(px, py, (k) => k.startsWith("c:"));
@@ -894,7 +677,7 @@ export class TacticsView {
   frameCarousel(dt: number) {
     this.time += dt;
     this.carouselFrame(dt);
-    for (let i = this.fxs.length - 1; i >= 0; i--) { const f = this.fxs[i]; f.t += dt; const k = Math.min(1, f.t / f.max); f.tick(k, dt); if (k >= 1) { this.scene.remove(f.obj); f.done?.(); this.fxs.splice(i, 1); } }
+    this.fx.update(dt);
     for (const s of this.shown.values()) if (!s.key.startsWith("c:")) { s.actor.setVisible(false); s.hud.style.display = "none"; }
     this.camera.position.copy(this.camBase); this.camera.lookAt(this.camLook);
     this.renderer.render(this.scene, this.camera);
