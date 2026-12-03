@@ -209,11 +209,18 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   }
   let closeSide: (() => void) | null = null;
   /** Bảng tướng ở mép trái (như TFT điện thoại). */
-  function openSide(content: HTMLElement) {
+  /** Bảng bên phải. `live`: dựng lại nội dung mỗi 0,3 giây (bảng tướng trong trận: máu, năng lượng, tốc đánh cộng dồn…). */
+  function openSide(content: HTMLElement, live?: () => HTMLElement | null) {
     closeSide?.();
     const panel = h("div", { class: "tf-side" }, content, h("button", { class: "tf-x", type: "button", onclick: () => close() }, icon("close")));
     ui.append(panel);
-    const close = () => { panel.remove(); if (closeSide === close) closeSide = null; view.selected = -1; };
+    let iv = 0;
+    if (live) iv = window.setInterval(() => {
+      const next = panel.isConnected ? live() : null;
+      if (!next) { clearInterval(iv); return; }
+      content.replaceWith(next); content = next;
+    }, 300);
+    const close = () => { clearInterval(iv); panel.remove(); if (closeSide === close) closeSide = null; view.selected = -1; };
     closeSide = close;
   }
 
@@ -409,7 +416,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const ord = ["", "1st", "2nd", "3rd"];
     const nth = (n: number) => `${n}${ord[n] ? "" : ""}`;
     const boards = new Map(m.players.map((p) => [p.id, M.onBoard(p).sort((a, c) => c.star - a.star || arenaUnit(c.unitId)!.cost - arenaUnit(a.unitId)!.cost)]));
-    view.plan.mine = [];
+    // dọn sạch sân: tướng của mình lẫn đội địch đang soi (trước đây đội địch còn đứng lại trên sân)
+    view.plan.mine = []; view.plan.enemy = [];
     ui.replaceChildren(h("div", { class: "g-end" },
       h("div", { class: "list" }, s.standings.map((p) => h("div", { class: `r p${p.place} ${p.cpu ? "" : "me"}` },
         h("span", { class: "pl" }, h("b", null, nth(p.place))),
@@ -759,7 +767,9 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       if (m.phase === "carousel") { pickCarousel(px, py); return; }
       if (battle) {
         const f = view.fighterAt(px, py);
-        if (f) openSide(unitCard(f.unit.id, f.star, { now: f, live: battle, base: M.bareFighter(f.unit.id, f.star) }));
+        const b = battle;
+        const card = () => (f && battle === b ? unitCard(f.unit.id, f.star, { now: f, live: b, base: M.bareFighter(f.unit.id, f.star) }) : null);
+        if (f) openSide(card()!, card);
         return;
       }
       const u = view.unitAt(px, py);

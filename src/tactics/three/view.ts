@@ -18,6 +18,7 @@ import { ArenaBattle, DT, MOVE_TIME, type CombatEvent, type Fighter } from "../e
 import type { Element } from "../../combat/types";
 import type { Star } from "../engine/types";
 import { arenaItemURL } from "../itemIcons";
+import { sfx } from "../../audio/sfx";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
@@ -48,7 +49,7 @@ interface Shown {
   /** Phần tử thanh máu / khiên / năng lượng / trang bị (lưu sẵn, không querySelector mỗi khung) và giá trị đang hiện. */
   els?: { hp: HTMLElement; gh: HTMLElement; sh: HTMLElement; mp: HTMLElement; its: HTMLElement };
   /** Vòng sáng dưới chân tướng ★3+. */
-  aura?: THREE.Mesh; /** đòn đã tính xong nhưng chưa chạm tới (chưa trừ trên thanh máu) */ pend?: { amt: number; abs: number }; /** thời điểm (giờ view) đòn cuối chạm */ landT?: number; placed?: boolean; barKey?: string; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
+  aura?: THREE.Mesh; /** đòn đã tính xong nhưng chưa chạm tới (chưa trừ trên thanh máu) */ pend?: { amt: number; abs: number }; /** thời điểm (giờ view) đòn cuối chạm */ landT?: number; placed?: boolean; benchShown?: boolean; barKey?: string; hpW?: number; tkW?: number; shW?: number; mpW?: number; itemSig?: string; stunned?: boolean; lastX?: number; lastY?: number;
 }
 
 export function hexPos(x: number, y: number): THREE.Vector3 {
@@ -506,8 +507,7 @@ export class TacticsView {
     this.battle = b;
     this.evIndex = 0;
     for (const k of [...this.shown.keys()]) if (k.startsWith("f:") || k.startsWith("e:")) this.drop(k);
-    for (const s of this.shown.values()) s.actor.setVisible(!b);
-    for (const s of this.shown.values()) s.hud.style.display = b ? "none" : "";
+    for (const s of this.shown.values()) { s.actor.setVisible(!b); s.hud.style.display = b ? "none" : ""; s.benchShown = false; }
     this.fx.clear();
     this.timers.length = 0;
     this.land.clear();
@@ -561,6 +561,7 @@ export class TacticsView {
           const flight = Math.max(0.1, dist / MISSILE_SPEED[kind]);
           this.pushLand(e.from, e.to, fire + flight);
           this.later(fire, () => {
+            this.snd(kind === "arrow" ? "bow" : "whoosh", 90);
             const tp = this.bodyPt(e.to);
             const from = new THREE.Vector3(a.px, a.actor.height * 0.62, a.pz);
             from.add(tp.clone().sub(from).setY(0).normalize().multiplyScalar(0.45));
@@ -570,7 +571,7 @@ export class TacticsView {
         } else {
           // cận chiến: trúng đúng khung chém
           this.pushLand(e.from, e.to, hitIn);
-          this.later(Math.max(0, hitIn - 0.03), () => this.fx.slash(this.bodyPt(e.to), e.el, 1.5));
+          this.later(Math.max(0, hitIn - 0.03), () => { this.fx.slash(this.bodyPt(e.to), e.el, 1.5); this.snd("slash", 80); });
         }
         break;
       }
@@ -598,13 +599,14 @@ export class TacticsView {
         if (!s || e.amount < 8) return;
         this.later(this.cur?.rel ?? 0, () => {
           this.text(new THREE.Vector3(s.px, s.actor.height + 0.3, s.pz), `+${e.amount}`, "heal", false);
+          if (e.amount >= 40) this.snd("heal", 400);
           if (e.amount >= 40) this.fx.heal(new THREE.Vector3(s.px, 0.2, s.pz), 1);
         });
         break;
       }
       case "shield": {
         const s = this.shownOf(e.uid);
-        if (s) this.later(this.cur?.rel ?? 0, () => this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.2));
+        if (s) this.later(this.cur?.rel ?? 0, () => { this.fx.shield(new THREE.Vector3(s.px, 0, s.pz), 1.2); this.snd("shield", 250); });
         break;
       }
       case "cast": {
@@ -618,6 +620,7 @@ export class TacticsView {
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
         // tên chiêu nổi trên đầu để biết tướng vừa dùng chiêu gì
         this.text(new THREE.Vector3(s.px, s.actor.height + 0.9, s.pz), `${e.spell.icon} ${e.spell.name}`, "spell", false, EL_COL[e.spell.el], false);
+        this.snd("cast", 140, e.spell.el);
         this.later(rel, () => this.castFx(e, b, big));
         break;
       }
@@ -638,6 +641,7 @@ export class TacticsView {
         // chờ đòn cuối chạm tới rồi mới gục
         this.later(Math.max(0, (s.landT ?? 0) - this.time) + 0.02, () => {
           s.actor.die();
+          this.snd("death", 120);
           this.fx.death(new THREE.Vector3(s.px, 0, s.pz), !(s.hud.classList.contains("foe")));
         });
         break;
@@ -646,6 +650,7 @@ export class TacticsView {
         const s = this.shownOf(e.uid);
         if (!s) return;
         s.actor.revive();
+        this.snd("revive", 300);
         this.fx.column(new THREE.Vector3(s.px, 0, s.pz), "light", 5);
         this.text(new THREE.Vector3(s.px, s.actor.height + 0.4, s.pz), "Hồi sinh!", "heal", true);
         break;
@@ -760,7 +765,18 @@ export class TacticsView {
     if (q && !q.length) this.land.delete(`${from}>${to}`);
     return at === undefined ? 0 : Math.max(0, at - this.time);
   }
+  /** Âm thanh trong trận, giãn cách theo loại (16 tướng đánh cùng lúc không thành mớ ồn). */
+  private sndAt = new Map<string, number>();
+  private snd(name: string, gap: number, arg?: string) {
+    const now = performance.now();
+    if (now - (this.sndAt.get(name) ?? -1e9) < gap) return;
+    this.sndAt.set(name, now);
+    sfx(name, arg);
+  }
   private landHit(s: Shown, e: Extract<CombatEvent, { t: "hit" }>) {
+    if (e.crit) this.snd("crit", 110);
+    else if (e.atk) this.snd("hit", 75);
+    else if (e.from !== undefined) this.snd("impact", 110, e.el);
     s.actor.hurt(e.crit || e.amount > 300);
     this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
     this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
@@ -823,6 +839,8 @@ export class TacticsView {
     const seen = new Set<string>();
     if (this.battle) this.safe("battle", () => this.syncBattle(dt, seen));
     else this.safe("plan", () => this.syncPlan(dt, seen));
+    // trong trận: tướng hàng chờ vẫn đứng ở hàng chờ (trước đây bị ẩn hết lúc vào trận)
+    if (this.battle) this.safe("bench", () => this.syncPlan(dt, seen, true));
     for (const k of [...this.shown.keys()]) if (!seen.has(k) && !(this.battle && k.startsWith("p:"))) this.drop(k);
     // hẹn giờ của hiệu ứng, FX, cây, cờ, đuốc
     for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); try { t.fn(); } catch (e) { this.oops("timer", e); } }
@@ -842,10 +860,12 @@ export class TacticsView {
     this.safe("hud", () => this.placeHud());
   }
 
-  private syncPlan(dt: number, seen: Set<string>) {
+  private syncPlan(dt: number, seen: Set<string>, benchOnly = false) {
     const put = (u: PlanUnit, key: string, enemy: boolean) => {
+      if (benchOnly && u.bench < 0) return;
       const s = this.ensure(key, u.unitId, u.star, enemy);
       seen.add(key);
+      if (benchOnly && !s.benchShown) { s.benchShown = true; s.actor.setVisible(true); s.hud.style.display = ""; }
       let p: THREE.Vector3;
       if (this.drag && key === `p:${this.drag.uid}`) {
         const g = this.ground(this.drag.px, this.drag.py) ?? new THREE.Vector3();
@@ -873,7 +893,7 @@ export class TacticsView {
       if (s.hpW !== 100) { s.hpW = 100; s.els!.hp.style.width = "100%"; s.els!.gh.style.width = "100%"; s.els!.sh.style.width = "0"; }
     };
     for (const u of this.plan.mine) put(u, `p:${u.uid}`, false);
-    for (const u of this.plan.enemy) put(u, `e:${u.uid}`, true);
+    if (!benchOnly) for (const u of this.plan.enemy) put(u, `e:${u.uid}`, true);
   }
 
   private syncBattle(dt: number, seen: Set<string>) {
