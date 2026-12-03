@@ -64,6 +64,8 @@ const BEAST: Record<BeastKind, { run: string[]; idle: string; atk: string[]; ste
 export const UNIT_SCALE = 1.12;
 /** Ngả nhân vật về phía camera (rad): camera TFT nhìn chếch từ trên cao, đứng thẳng thì sprite trông bẹt. */
 export const LEAN = 0.4;
+/** Độ ngả đang dùng: sân đấu nhìn từ trên xuống → ngả LEAN; sảnh (máy quay ngang tầm) → gần như đứng thẳng. */
+export const lean = { now: LEAN };
 
 export interface RigOpts { opts: Record<string, unknown>; colors: Record<string, string[]>; stance: string | null; cls: string; scale: number; shield: boolean; wep: string }
 
@@ -221,7 +223,7 @@ export class Actor {
       const fly = B.fly ? 0.45 + Math.sin(this.t * 3) * 0.08 : 0;
       const sink = this.dead ? Math.min(1, this.deadT) : 0;
       this.quad.mesh.position.set(s.x, s.y + fly - sink * 0.3, s.z);
-      this.quad.mesh.rotation.set(this.dead ? -sink * 1.2 : -LEAN, s.camYaw, 0);
+      this.quad.mesh.rotation.set(this.dead ? -sink * 1.2 : -lean.now, s.camYaw, 0);
       this.quad.mesh.scale.setScalar(this.scale * this.starK * (this.dead ? 1 - sink * 0.3 : 1));
       if (this.dead) { this.deadT += dt; this.setFade(Math.max(0, 1 - (this.deadT - 0.4) * 1.6)); }
       return;
@@ -233,7 +235,7 @@ export class Actor {
     this.rig.update(dt, {
       position: pos, yaw: s.yaw, camYaw: s.camYaw, moving: s.moving && !this.dead && !this.stunned, run: s.moving, speed: s.moving ? 3.4 : 0,
       idlePose: this.dead ? null : this.pose, idleSeed: this.seed,
-      lean: this.dead ? 0 : LEAN, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
+      lean: this.dead ? 0 : lean.now, armed: !!r.stance, stance: r.stance, shield: r.shield, block: 0, aim, grip2: (r.opts.weapon && G().WEAPONS[r.opts.weapon as string]?.grip2) || null,
     });
     if (this.dead) { this.deadT += dt; if (this.deadT > 1.1) this.setFade(Math.max(0, 1 - (this.deadT - 1.1) * 1.4)); }
     // thỉnh thoảng một động tác vặt khi đứng chờ lâu (vươn vai, ra hiệu, xoay vũ khí) — đánh / bị đánh thì đếm lại

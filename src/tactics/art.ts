@@ -126,7 +126,8 @@ export function rankEmblem(step: number, size = 48): SVGSVGElement {
   const [hi, lo] = BANDS[band];
   const id = `rk${step}_${Math.floor(Math.random() * 1e6)}`;
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", "0 0 48 48"); s.setAttribute("width", String(size)); s.setAttribute("height", String(size)); s.setAttribute("class", "tf-rank-em");
+  // hình khiên + gai chiếm y≈2…41 → dời khung nhìn để khiên nằm đúng giữa ô tròn
+  s.setAttribute("viewBox", "0 -2.5 48 48"); s.setAttribute("width", String(size)); s.setAttribute("height", String(size)); s.setAttribute("class", "tf-rank-em");
   const spikes = Array.from({ length: sub + 1 }, (_, i) => { const x = 24 + (i - sub / 2) * 6; return `<path d="M${x - 2.5} 9 ${x} ${3 - (i === sub / 2 ? 1 : 0)} ${x + 2.5} 9Z" fill="${hi}" stroke="${lo}" stroke-width="1"/>`; }).join("");
   s.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hi}"/><stop offset="1" stop-color="${lo}"/></linearGradient></defs>
     ${spikes}

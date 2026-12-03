@@ -258,6 +258,8 @@
 .g-me { display: flex; align-items: center; gap: calc(14px * var(--k)); }
 .g-me .av { width: calc(70px * var(--k)); height: calc(70px * var(--k)); border-radius: 50%; display: grid; place-items: center; font-size: calc(36px * var(--k));
   background: radial-gradient(circle at 50% 35%, #2a6a88, #0a2a3a); box-shadow: 0 0 0 calc(4px * var(--k)) #1a1206, 0 0 0 calc(7px * var(--k)) var(--gm); }
+.g-me .av { overflow: hidden; }
+.g-me .av svg { width: 82%; height: 82%; display: block; }
 .g-me b { display: block; font: 700 calc(30px * var(--k))/1.1 var(--disp); color: #f0e6d2; }
 .g-me small { font: 600 calc(17px * var(--k))/1.2 var(--num); color: #9ab0c0; }
 .g-logo { margin-left: auto; margin-right: auto; text-align: center; line-height: .9; }
