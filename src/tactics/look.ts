@@ -40,6 +40,11 @@ export interface Look {
   ears?: boolean;
   beard?: string;
   wings?: string;
+  /**
+   * Thiết kế riêng cho bộ dựng nhân vật (ghi đè phần suy ra từ các trường trên): kiểu tóc / mắt / râu / tai
+   * theo id của bộ dựng, sẹo, miệng, và trang bị từng ô (tên món hoặc trang phục tham số { type: 'garb' | 'legwear' | ... }).
+   */
+  rig?: { hair?: string; eyes?: string; beard?: string; ears?: string; scar?: boolean; mouth?: string; gear?: Record<string, unknown> };
   /** Hệ số kích thước (1 = người thường). */
   scale?: number;
 }

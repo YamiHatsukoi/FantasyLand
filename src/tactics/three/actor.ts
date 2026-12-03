@@ -74,7 +74,7 @@ export function rigOptsOf(L: Look): RigOpts {
   const fem = !!L.fem;
   const goblin = L.body === "goblin", skel = L.body === "skeleton";
   const robe = !!L.robe, armor = L.armor ?? 0;
-  const gear: Record<string, string> = {};
+  const gear: Record<string, unknown> = {};
   gear.body = robe ? "robe" : armor >= 2 ? "plate" : armor === 1 ? (L.weapon === "bow" || L.weapon === "crossbow" ? "leatherArmor" : "chainmail") : goblin ? "ragShirt" : "tunic";
   gear.legs = robe ? "pants" : armor >= 2 ? "plateLegs" : goblin ? "loincloth" : fem && !armor ? "skirt" : armor ? "leatherPants" : "pants";
   if (armor >= 2) gear.hands = "gauntlets"; else if (armor === 1 || L.weapon === "fists" || L.weapon === "claws") gear.hands = "bracers";
@@ -96,6 +96,17 @@ export function rigOptsOf(L: Look): RigOpts {
     gear, weapon, offhand,
     ...(skel ? { skeleton: true } : {}),
   };
+  // thiết kế riêng của từng tướng
+  const R = L.rig;
+  if (R) {
+    if (R.hair && !skel) opts.hair = R.hair;
+    if (R.eyes) opts.eyes = R.eyes;
+    if (R.beard) opts.beard = R.beard;
+    if (R.ears) opts.ears = R.ears;
+    if (R.scar) opts.scar = true;
+    if (R.mouth) opts.mouth = R.mouth;
+    if (R.gear) for (const [k, v] of Object.entries(R.gear)) { if (v === null) delete gear[k]; else gear[k] = v; }
+  }
   const skin = skel ? "#ece6d2" : L.skin ?? "#eac2a0";
   const colors: Record<string, string[]> = {
     skin: ramp(skin),

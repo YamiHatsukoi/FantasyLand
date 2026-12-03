@@ -11,6 +11,7 @@
  */
 import type { Look } from "../look";
 import type { Cost, Role } from "./types";
+import { CHAMP_RIG } from "../champLooks";
 
 export interface StatTweak { hp?: number; ad?: number; as?: number; range?: number; mana?: number; start?: number; armor?: number; mr?: number }
 export interface ChampDef {
@@ -251,3 +252,6 @@ export const CREATURES: ChampDef[] = [
   C({ id: "sum_robot", name: "Thunderbot", cost: 3, role: "tank", traits: [], lore: "Cỗ máy của Nhà Phát Minh.", creature: true,
     skill: { name: "Phóng Điện", icon: "⚡", dt: "m", fx: "chain t 3 0.5" }, st: { hp: 0.45 }, look: { body: "robot", cloth: "#c87a2a", cloth2: "#4a4a5a", weapon: "fists", glow: "#ffe14a" } }),
 ];
+
+// thiết kế ngoại hình riêng (bộ đồ, kiểu tóc, mắt...) của từng tướng: xem src/tactics/champLooks.ts
+for (const c of CHAMPS) { const r = CHAMP_RIG[c.id]; if (r) c.look = { ...c.look, rig: r }; }
