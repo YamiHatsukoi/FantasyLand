@@ -457,6 +457,9 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     let acc = 0;
     let planT = 0; // giây còn lại của vòng chuẩn bị
     let shopOpen = true;
+    /** Đang sang xem bàn cờ nhà người chơi nào (null = nhà mình). */
+    let scout: number | null = null;
+    const scoutBar = h("button", { class: "g-scout hidden", type: "button", onclick: () => { scout = null; sfx("close"); refresh(); } });
     let carouselPick = false;
     let carouselQueue: number[] = [];
     let carouselT = 0;
@@ -464,6 +467,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     let selItem = -1;
     let dmgOpen = false;
     let dmgTab: "dealt" | "taken" | "healed" = "dealt";
+    /** Bảng sát thương đang xem đội nào: 0 đội mình, 1 đội địch. */
+    let dmgSide: 0 | 1 = 0;
 
     // ----- khung giao diện (bố cục kiểu TFT điện thoại: không phủ khung lên sân, nút tròn ở bốn góc)
     let leftMode: "traits" | "items" = "traits";
@@ -503,7 +508,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const dmg = h("div", { class: "tf-dmg hidden" });
     const cap = h("div", { class: "g-cap" });
     rollBtn.addEventListener("click", () => act(M.reroll(m, me()), "click"));
-    ui.replaceChildren(cap, left, itemsCol, players, top, tl, tr, xpBox, goldBox, rollBtn, shop, sellL, sellR, dmg, banner, overlay);
+    ui.replaceChildren(cap, left, itemsCol, players, top, tl, tr, xpBox, goldBox, rollBtn, shop, sellL, sellR, dmg, banner, scoutBar, overlay);
 
     const setInsets = () => {
       // cửa hàng mở ở trên cùng (phủ lên nửa sân đối thủ, như TFT); dưới đáy chỉ có hai nút tròn ở góc → sân gần như kín màn hình
@@ -549,7 +554,13 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     function refresh() {
       const p = me();
       const planning = isPlanning();
-      view.plan.mine = p.units.map((u) => ({ uid: u.uid, unitId: u.unitId, star: u.star, items: u.items, x: u.x, y: u.y, bench: u.bench }));
+      // sang nhà khác xem: bày đội hình của họ lên sân (chỉ xem, không kéo thả được)
+      const host = scout !== null && !battle ? m.players.find((x) => x.id === scout && !x.place) : undefined;
+      if (!host) scout = null;
+      const src = host ?? p, off = host ? 100000 * (host.id + 1) : 0;
+      view.plan.mine = src.units.map((u) => ({ uid: u.uid + off, unitId: u.unitId, star: u.star, items: u.items, x: u.x, y: u.y, bench: u.bench }));
+      scoutBar.classList.toggle("hidden", !host);
+      if (host) scoutBar.replaceChildren(h("span", null, "Đang xem nhà "), h("b", null, host.name), h("small", null, " · bấm để về nhà"));
       view.plan.enemy = [];
       view.prewarm(p.shop.filter((x): x is string => !!x));
       renderTop();
@@ -663,7 +674,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         // mất máu: hàng rung + loé đỏ + số "−X" bay lên (như TFT sau mỗi trận thua)
         const was = prevHp.get(p.id), lost = was !== undefined ? was - p.hp : 0;
         prevHp.set(p.id, p.hp);
-        return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""}`, title: p.cpu ? `${p.name} · độ khó ${p.diff ?? "?"} / 100` : p.name },
+        const go = () => { if (battle || p.place) return; scout = p.id === me().id || scout === p.id ? null : p.id; sfx(scout === null ? "close" : "open"); refresh(); };
+        return h("div", { class: `g-pl g-sh ${p.cpu ? "" : "me"} ${p.place ? "dead" : ""} ${battle && p.id === opp ? "opp" : ""} ${lost > 0 ? "hurt" : ""} ${scout === p.id ? "scout" : ""}`, title: p.cpu ? `${p.name} · độ khó ${p.diff ?? "?"} / 100 · bấm để xem bàn cờ` : p.name, onclick: go },
           h("div", { class: "t" }, h("span", null, p.name), h("b", null, p.place ? `#${p.place}` : String(Math.max(0, p.hp)))),
           h("span", { class: "av", style: `--hp:${Math.max(0, Math.min(100, p.hp))}` }, h("span", null, avatarImg(p))),
           lost > 0 ? h("span", { class: "dmgf" }, `−${lost}`) : null);
@@ -779,6 +791,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         if (f) openSide(card()!, card);
         return;
       }
+      if (scout !== null) return; // đang xem nhà người khác: chỉ xem
       const u = view.unitAt(px, py);
       if (!u) { closeSide?.(); return; }
       press = { uid: u.uid, x: px, y: py, t: performance.now() };
@@ -919,6 +932,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       beginFight();
     }
     function beginFight() {
+      scout = null;
       const f = m.fights.find((x) => x.a === 0 || x.b === 0);
       if (!f) { M.resolveCombat(m); afterChange(); return; }
       battle = M.makeBattle(m, f);
@@ -1066,7 +1080,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const b = battle ?? lastBattle;
       if (!b) { dmg.replaceChildren(h("div", { class: "muted" }, "Chưa có trận nào.")); return; }
       const val = (f: Fighter) => (dmgTab === "dealt" ? f.dealt : dmgTab === "taken" ? f.taken : f.healed + f.shielded);
-      const list = b.fighters.filter((f) => f.side === 0 && !f.decoy).sort((a, c) => val(c) - val(a));
+      const list = b.fighters.filter((f) => f.side === dmgSide && !f.decoy).sort((a, c) => val(c) - val(a));
       const max = Math.max(1, ...list.map(val));
       // thanh chia màu theo loại: vật lý cam, phép xanh, chuẩn trắng; hồi máu xanh lá, khiên xám bạc
       const segs = (f: Fighter): [number, string][] => {
@@ -1076,7 +1090,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       };
       const TABS = [["dealt", "sword", "Sát thương gây ra"], ["taken", "shield", "Sát thương nhận vào"], ["healed", "heart", "Hồi máu / khiên"]] as const;
       dmg.replaceChildren(
-        h("div", { class: "hd" }, TABS.find((t) => t[0] === dmgTab)![2]),
+        h("div", { class: "hd" }, TABS.find((t) => t[0] === dmgTab)![2],
+          h("span", { class: "side" }, ([[0, "Đội mình"], [1, "Đội địch"]] as const).map(([k, n]) => h("button", { class: dmgSide === k ? "on" : "", type: "button", onclick: () => { dmgSide = k; renderDmg(); } }, n)))),
         ...list.map((f) => h("div", { class: `row ${f.alive ? "" : "dead"} ${dmgTab}` }, h("img", { src: view.portrait(f.unit.id), alt: "", title: f.unit.name }),
           h("div", { class: "v" }, h("b", null, fmt(val(f))), h("div", { class: "bar" }, segs(f).map(([n, c]) => (n > 0 ? h("i", { class: c, style: `width:${(n / max) * 100}%` }) : null)))))),
         dmgTab !== "healed" ? h("div", { class: "lg" }, h("span", { class: "phys" }, "Vật lý"), h("span", { class: "magic" }, "Phép"), h("span", { class: "true" }, "Chuẩn"))

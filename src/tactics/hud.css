@@ -507,7 +507,21 @@
 .tf-spell .ic .tf-glc { width: 1.05em; height: 1.05em; }
 
 /* đang đánh: thanh vòng thu gọn, chỉ còn đồng hồ + thanh thời gian */
-.g-track.fight .g-banner .st, .g-track.fight .g-banner .g-rounds { display: none; }
-.g-track.fight .g-banner { height: calc(50px * var(--k)); padding: 0 calc(50px * var(--k)); gap: 0; }
-.g-track.fight .g-clock { justify-content: center; min-width: calc(96px * var(--k)); font-size: calc(28px * var(--k)); }
-.g-track.fight .g-tbar { width: calc(100% - 70px * var(--k)); }
+/* đang đánh: bỏ hẳn khối đồng hồ, chỉ còn một thanh thời gian mảnh sát mép trên (không che sân) */
+.g-track.fight .g-banner { display: none; }
+.g-track.fight { top: 0; }
+.g-track.fight .g-tbar { width: calc(520px * var(--k)); height: calc(8px * var(--k)); margin-top: 0; border-radius: 0 0 calc(6px * var(--k)) calc(6px * var(--k)); box-shadow: 0 calc(2px * var(--k)) calc(6px * var(--k)) rgba(0, 0, 0, .6); }
+/* xem nhà người khác */
+.g-pl { cursor: pointer; }
+.g-pl.scout .av { box-shadow: 0 0 0 calc(3px * var(--k)) #7ae0ff, 0 0 calc(14px * var(--k)) #7ae0ff; }
+.g-scout { position: absolute; left: 50%; top: calc(120px * var(--k)); transform: translateX(-50%); z-index: 5; border: 0; cursor: pointer;
+  padding: calc(10px * var(--k)) calc(26px * var(--k)); border-radius: 999px; background: rgba(6, 18, 28, .88); color: #cfe8f0;
+  box-shadow: inset 0 0 0 calc(2px * var(--k)) #7ae0ff, 0 calc(4px * var(--k)) calc(12px * var(--k)) rgba(0, 0, 0, .5); font: 600 calc(20px * var(--k))/1.2 var(--num); }
+.g-scout b { color: #fff; } .g-scout small { color: #8ab0bc; font-size: .8em; }
+.g-scout.hidden { display: none; }
+/* bảng sát thương: nằm trên mọi nút góc, không tràn xuống đè ô vàng / chuỗi thắng */
+.tf-screen .tf-dmg { z-index: 6; max-height: calc(100% - 100px * var(--k) - 200px * var(--k)); overflow-y: auto; box-sizing: border-box; }
+.tf-screen .tf-dmg .hd { display: flex; align-items: center; gap: calc(8px * var(--k)); flex-wrap: wrap; }
+.tf-screen .tf-dmg .hd .side { margin-left: auto; display: flex; gap: calc(4px * var(--k)); }
+.tf-screen .tf-dmg .hd .side button { border: 0; cursor: pointer; padding: calc(3px * var(--k)) calc(9px * var(--k)); border-radius: 999px; background: #16262c; color: #8aa4ac; font: 600 calc(14px * var(--k))/1.2 var(--num); }
+.tf-screen .tf-dmg .hd .side button.on { background: #2a6a7a; color: #fff; }

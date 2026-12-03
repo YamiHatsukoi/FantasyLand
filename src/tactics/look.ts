@@ -27,6 +27,8 @@ export interface Look {
   trim?: string;
   /** 0 áo vải, 1 giáp nhẹ, 2 giáp nặng. */
   armor?: 0 | 1 | 2;
+  /** Màu kim loại của giáp (mỗi tướng mặc giáp một màu riêng để dễ nhận ra). */
+  metal?: string;
   head?: Head;
   weapon: Weapon;
   off?: "shield" | "book" | "orb" | "dagger" | "none";

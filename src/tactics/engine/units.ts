@@ -29,7 +29,7 @@ export const RANGED: Role[] = ["marksman", "mage", "support"];
 const EL_OF: Record<string, Element> = {
   t_hoa: "fire", t_bang: "ice", t_thuy: "water", t_tho: "earth", t_phong: "wind", t_doc: "poison", t_loi: "lightning", t_quang: "light", t_am: "dark", t_huyen: "arcane",
 };
-const CREATURE_EL: Record<string, Element> = { pve_ogre: "fire", pve_dragon: "fire", sum_robot: "lightning", sum_turret: "lightning", sum_skeleton: "ice" };
+const CREATURE_EL: Record<string, Element> = { pve_ogre: "fire", pve_dragon: "fire", boss_titan: "fire", boss_dragon: "dark", sum_robot: "lightning", sum_turret: "lightning", sum_skeleton: "ice" };
 
 // ------------------------------------------------------------ build
 function build(d: ChampDef): ArenaUnit {
@@ -51,7 +51,7 @@ function build(d: ChampDef): ArenaUnit {
   };
   return {
     id: d.id, name: d.name, lore: d.lore, look: d.look, creature: d.creature, summon: d.summon,
-    cost, role: d.role, origin: d.traits.map((t) => EL_OF[t]).find(Boolean) ?? CREATURE_EL[d.id] ?? "physical", traits: [...d.traits], stats, spell: undefined as never, boss: false,
+    cost, role: d.role, origin: d.traits.map((t) => EL_OF[t]).find(Boolean) ?? CREATURE_EL[d.id] ?? "physical", traits: [...d.traits], stats, spell: undefined as never, boss: d.id.startsWith("boss_"),
   };
 }
 
@@ -92,7 +92,7 @@ export const STAR_SPELL = [0, 1, 1.5, 2.4, 4];
  * spells (and 5-gold ★3+ immunity to crowd control).
  */
 const BOOST: Record<number, Record<number, [number, number, number]>> = {
-  4: { 3: [2.2, 2.4, 3.5], 4: [3, 3.4, 5] },
+  4: { 3: [2.3, 2.5, 4.2], 4: [3, 3.4, 5] },
   5: { 3: [5, 5, 15], 4: [7, 7.5, 25] },
 };
 export const starBoost = (cost: number, star: number): [number, number, number] => BOOST[cost]?.[star] ?? [1, 1, 1];

@@ -900,7 +900,7 @@ export function resolveCombat(m: MatchState) {
     const dmg = w === -1 ? stageDmg : stageDmg + surv.reduce((s, u) => s + STAR_DMG[u.star], 0);
     f.result = { winner: w, dmg, survivors: surv.length };
     if (f.pve) {
-      if (w !== 0) hurt(A, Math.max(1, Math.round(dmg / 2)));
+      if (w !== 0) hurt(A, m.stage >= 4 ? dmg + BOSS_PENALTY : Math.max(1, Math.round(dmg / 2)));
       m.loot[A.id] = pveLoot(m, w === 0);
       grantLoot(m, A, m.loot[A.id]);
       continue;
@@ -1087,15 +1087,18 @@ function finishCarousel(m: MatchState) {
 // ------------------------------------------------------------ monster rounds
 /**
  * Monster rounds: a small pack of the same weak monster (like TFT's minions, krugs and wolves),
- * a little bigger each stage; from stage 5 a single big beast.
+ * a little bigger each stage; from stage 4 a single giant boss.
  */
 function pveTeam(m: MatchState): TeamSetup {
+  // từ giai đoạn 4: một con boss khổng lồ đứng giữa, máu tăng dần theo giai đoạn
+  if (m.stage >= 4) {
+    const id = m.stage === 4 ? "boss_titan" : "boss_dragon";
+    return { units: [{ unitId: id, star: 1, x: 3, y: 5, items: [] }], mods: { hp: BOSS_HP * (m.stage - 4) } };
+  }
   const [id, star, n, weaken]: [string, Star, number, number] =
     m.stage === 1 ? ["pve_goblin", 1, m.round === 2 ? 2 : m.round === 3 ? 3 : 4, 0.45]
     : m.stage === 2 ? ["pve_golem", 1, 3, 0.25]
-    : m.stage === 3 ? ["pve_wolf", 1, 4, 0.2]
-    : m.stage === 4 ? ["pve_ogre", 1, 2, 0.1]
-    : ["pve_dragon", 2, 1, 0];
+    : ["pve_wolf", 1, 4, 0.2];
   const u = arenaUnit(id)!;
   const ranged = u.stats.range > 1;
   const rowsOrder = ranged ? [7, 6] : [4, 5];
@@ -1103,6 +1106,10 @@ function pveTeam(m: MatchState): TeamSetup {
   const units: PlacedUnit[] = Array.from({ length: n }, (_, i) => ({ unitId: u.id, star, x: xs[i % xs.length], y: rowsOrder[Math.floor(i / xs.length)], items: [] }));
   return { units, mods: weaken ? { hp: -weaken, ad: -weaken, ap: -weaken * 100 } : undefined };
 }
+/** Máu boss tăng thêm mỗi giai đoạn sau giai đoạn 5. */
+const BOSS_HP = 0.5;
+/** Thua boss: mất thêm chừng này máu, không được giảm nửa như vòng quái thường. */
+const BOSS_PENALTY = 5;
 
 function pveLoot(m: MatchState, won: boolean): Loot {
   const l: Loot = { gold: 0, items: [], units: [] };
@@ -1116,8 +1123,9 @@ function pveLoot(m: MatchState, won: boolean): Loot {
   if (!won) { l.items.push(randomComponent(m)); return l; }
   if (m.stage === 2) { l.items.push(randomComponent(m), randomComponent(m)); l.gold += 2; }
   else if (m.stage === 3) { l.items.push(randomComponent(m), randomComponent(m)); if (r < 0.25) l.items.push(randomEmblem(m)); }
-  else if (m.stage === 4) { l.items.push(randomFinished(m), randomComponent(m)); if (r < 0.15) l.items.push("thief"); }
-  else { l.items.push(randomFinished(m)); if (r < 0.5) l.items.push(randomEmblem(m)); else l.gold += 5; }
+  // hạ được boss: phần thưởng to
+  else if (m.stage === 4) { l.items.push(randomFinished(m), randomFinished(m)); l.gold += 3; if (r < 0.2) l.items.push("thief"); }
+  else { l.items.push(randomFinished(m), randomFinished(m)); if (r < 0.5) l.items.push(randomEmblem(m)); else l.gold += 6; }
   // now and then a unit copier: the basic one from stage 2, the deluxe one (any price) from stage 4
   const c = rnd(m);
   if (m.stage >= 4 && c < 0.12) l.items.push("dup5");

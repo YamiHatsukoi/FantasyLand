@@ -103,6 +103,7 @@ export function rigOptsOf(L: Look): RigOpts {
     eye: ramp(L.glow ?? (skel ? "#ff4a3a" : "#5a6ad8")),
     cloth1: ramp(L.cloth), cloth2: ramp(L.cloth2), cloth3: ramp(L.trim ?? L.cloth2),
     hatc: ramp(head === "helm" || head === "kingCrown" ? (armor >= 2 ? "#c8ccd8" : L.trim ?? L.cloth) : L.cloth),
+    ...(L.metal ? { metal: ramp(L.metal) } : {}),
     gear: ramp(L.cloth2), gem: ramp(L.glow ?? L.trim ?? "#6ae0c8"), feetc: ramp(armor >= 2 ? "#9aa0b0" : "#7a5a3a"),
   };
   const scale = UNIT_SCALE * (L.scale ?? 1) * (L.body === "big" ? 1.12 : goblin ? 1.05 : 1);

@@ -980,13 +980,14 @@ export class TacticsView {
     }
   }
 
-  /** Vạch chia thanh máu: mảnh mỗi 100 máu, đậm mỗi 1000 (theo máu tối đa / tổng máu + khiên). */
+  /** Vạch chia thanh máu: mảnh mỗi 100 máu, đậm mỗi 1000; con quá trâu (boss) thì mảnh mỗi 1000, đậm mỗi 10000. */
   private setTicks(s: Shown, tot: number) {
-    const tkW = Math.round((100 / tot) * 10000) / 100;
+    const step = tot > 3000 ? 1000 : 100;
+    const tkW = Math.round((step / tot) * 10000) / 100;
     if (tkW === s.tkW) return;
     s.tkW = tkW;
     s.hud.style.setProperty("--tk", `${tkW}%`);
-    s.hud.style.setProperty("--tk10", `${Math.round((1000 / tot) * 10000) / 100}%`);
+    s.hud.style.setProperty("--tk10", `${Math.round((step * 10 / tot) * 10000) / 100}%`);
   }
   private planCache = new Map<string, Fighter | undefined>();
   /** Chỉ số của tướng đang xếp (máu tối đa, năng lượng khởi đầu), nhớ theo tướng + sao + trang bị. */

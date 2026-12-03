@@ -44,6 +44,8 @@ export interface Fighter {
   x: number; y: number; // logical hex
   fx: number; fy: number; // drawn position (glides between hexes)
   moveFrom: Hex | null; moveT: number;
+  /** Ô vừa rời đi khi đuổi mục tiêu này: không quay lại ngay (tránh giật qua lại giữa hai ô). */
+  back?: { x: number; y: number; at: number };
   /** The current move is a leap (drawn as a hop), e.g. an assassin jumping behind the enemy line. */
   leap?: boolean;
   hp: number; maxHp: number; mana: number; maxMana: number;
@@ -260,7 +262,8 @@ export class ArenaBattle {
     if (f.traits.k_construct) this.addShield(f, f.maxHp * f.traits.k_construct, 99);
     if (f.traits.u_overlord) f.ccImmune = 4;
     if (f.fxs.has("quicksilver")) f.ccImmune = Math.max(f.ccImmune, 18);
-    if (f.unit.cost === 5 && f.star >= 3) f.ccImmune = 999; // a 5-gold ★3 cannot be stopped
+    if (f.unit.cost === 5 && f.star >= 3) f.ccImmune = 999;
+    if (f.unit.boss) f.ccImmune = 999; // boss vòng quái không bị khống chế // a 5-gold ★3 cannot be stopped
     if (f.fxs.has("crownguard")) this.addShield(f, f.maxHp * 0.25, 8, "crownguard");
     // assassins leap behind the enemy line
     if (f.traits.c_assassin && !f.summoned) {
@@ -401,18 +404,22 @@ export class ArenaBattle {
       if (f.atkTimer <= 0) { f.atkTimer += 1 / this.effAs(f); this.attack(f, tg); }
     } else if (!f.moveFrom) {
       const blocked = (x: number, y: number) => this.occupied(x, y);
-      let next = stepToward(f, tg, rng, blocked);
+      const bk = f.back && t - f.back.at < 1 ? f.back : null;
+      const noBack = (x: number, y: number) => (!!bk && x === bk.x && y === bk.y) || blocked(x, y);
+      let next = stepToward(f, tg, rng, noBack);
+      // the only way is back where we came from: wait a moment instead of stepping to and fro
+      if (!next && bk && stepToward(f, tg, rng, blocked)) return;
       if (!next) {
         // no way through to this one: go for the nearest enemy that can be reached (or hit from here)
         const others = this.enemies(f).filter((e) => e !== tg && e.stealth <= t && !e.decoy).sort((a, b) => dist(a, f) - dist(b, f));
         for (const e of others) {
           if (dist(f, e) <= rng) { f.target = e.uid; return; } // attack it from the next tick
-          const n = stepToward(f, e, rng, blocked);
+          const n = stepToward(f, e, rng, noBack);
           if (n) { f.target = e.uid; next = n; break; }
         }
       }
       // nothing reachable at all: wait where we stand
-      if (next) { f.moveFrom = { x: f.x, y: f.y }; f.moveT = 0; f.x = next.x; f.y = next.y; }
+      if (next) { f.back = { x: f.x, y: f.y, at: t }; f.moveFrom = { x: f.x, y: f.y }; f.moveT = 0; f.x = next.x; f.y = next.y; }
     }
   }
 

@@ -765,6 +765,7 @@
             if (pr.tag === 'neck') return null;
             if (pr.tag === 'torsoHem') return { g: 'metal', tb: (Math.floor(p[0] * 24) & 1) ? -0.1 : -0.3 };
             if (y > T * 0.12 && y < T * 0.2) return { g: 'leather', tb: -0.15 };
+            if (n[2] > 0.3 && Math.abs(p[0]) < B.chestW * 0.3 && y < T * 0.45) return { g: 'cloth1', tb: Math.abs(Math.abs(p[0]) - B.chestW * 0.28) < 0.01 ? 0.3 : 0 };   // vạt áo màu riêng trước bụng
             if (front(n) && Math.abs(p[0]) < 0.01 && y > T * 0.25) return { g: 'metal', tb: 0.35 };       // gờ giữa ngực
             if (front(n) && Math.abs(p[0]) < B.chestW * 0.28 && y > T * 0.5 && y < T * 0.58) return { g: 'accent' };
             return { g: 'metal', tb: front(n) && y > T * 0.45 ? 0.1 : -0.05 };
