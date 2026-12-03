@@ -49,7 +49,7 @@
 .tf-uhud .mp { height: max(3px, calc(var(--u) * .045)); margin: 1px 2px 0; background: #0a0e14; border: 1px solid #000; border-radius: 2px; overflow: hidden; }
 .tf-uhud .mp i { display: block; height: 100%; width: 0; background: linear-gradient(180deg, #b8e4ff, #3a96f0); }
 .tf-uhud .its { display: flex; justify-content: center; gap: 1px; margin-top: 2px; }
-.tf-uhud .its img { width: calc(var(--u) * .19); height: calc(var(--u) * .19); image-rendering: pixelated; border: 1px solid #c8aa6e; background: #0a1520; border-radius: 2px; }
+.tf-uhud .its img { width: calc(var(--u) * .19); height: calc(var(--u) * .19); border: 1px solid #c8aa6e; background: #0a1520; border-radius: 2px; }
 .tf-uhud.s2 .hp { border-color: #d8e4f0; }
 .tf-uhud.s3 .hp { border-color: #ffd84a; box-shadow: inset 0 0 0 1px #000, 0 0 6px rgba(255, 216, 74, .85); }
 .tf-uhud.s4 .hp { border-color: #ff9af0; box-shadow: inset 0 0 0 1px #000, 0 0 8px rgba(255, 154, 240, .9); }
@@ -120,7 +120,7 @@
 .tf-recipes { display: grid; gap: 3px; min-width: 520px; }
 .tf-recipes > * { display: grid; place-items: center; }
 .tf-rcell { background: #0e1824; border: 1px solid var(--edge); padding: 2px; }
-.tf-item-img { width: 34px; height: 34px; image-rendering: pixelated; display: block; }
+.tf-item-img { width: 34px; height: 34px; border-radius: 4px; display: block; }
 .tf-item-img.sm { width: 26px; height: 26px; }
 .tf-item-img.big { width: 46px; height: 46px; }
 .tf-icard .hd { display: flex; gap: 10px; align-items: center; }
@@ -218,7 +218,7 @@
 /* ---------------------------------------------------------------- hàng trang bị (mép trái): viên tròn */
 .tf-items { position: absolute; left: max(8px, env(safe-area-inset-left)); bottom: 176px; display: flex; flex-wrap: wrap; gap: 5px; max-width: 190px; }
 .tf-ibtn { position: relative; width: 42px; height: 42px; padding: 0; background: radial-gradient(circle at 50% 35%, #1e3247, #08111a); border: 2px solid #3c4a5c; border-radius: 50%; display: grid; place-items: center; touch-action: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
-.tf-ibtn img { width: 30px; height: 30px; image-rendering: pixelated; }
+.tf-ibtn img { width: 30px; height: 30px; border-radius: 3px; }
 .tf-ibtn.done { border-color: #c8aa6e; box-shadow: 0 0 6px rgba(200, 170, 110, .6); }
 .tf-ibtn.tool { border-color: #8ad8ff; }
 .tf-ibtn.sel { box-shadow: 0 0 0 2px #7ef08a, 0 0 10px #7ef08a; }

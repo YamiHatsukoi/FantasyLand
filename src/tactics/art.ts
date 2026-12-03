@@ -8,7 +8,7 @@ import type { SpellDef } from "./engine/types";
 import { glyph } from "./glyphs";
 import { hashString } from "../core/rng";
 
-const TRAIT_GLYPH: Record<string, string> = {
+export const TRAIT_GLYPH: Record<string, string> = {
   t_hoa: "fire", t_bang: "frost", t_thuy: "wave", t_tho: "mountain", t_phong: "wind", t_doc: "poison", t_loi: "bolt", t_quang: "sun", t_am: "moon", t_huyen: "eye",
   h_chienbinh: "fist", h_hove: "shield", h_satthu: "dagger", h_xathu: "bow", h_phapsu: "tome", h_thanhchuc: "holy", h_tulinh: "skull", h_cogioi: "cog",
   h_hoangda: "paw", h_kiemkhach: "blades", h_duca: "note",

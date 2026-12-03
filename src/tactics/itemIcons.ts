@@ -5,7 +5,9 @@
  */
 import { ITEMS } from "./engine/items";
 import { TRAITS } from "./engine/traits";
-import { iconCanvas, iconURL, type Palette } from "../render/icons";
+import { iconCanvas, type Palette } from "../render/icons";
+import { itemArtURL } from "./itemArt";
+import { TRAIT_GLYPH } from "./art";
 
 const ART: Record<string, [string, Palette]> = {
   // components
@@ -88,7 +90,10 @@ function art(id: string): [string, Palette] {
   return ["orb", ["#9aa4b0", "#ffffff", "#ffffff"]];
 }
 
-/** Data URL of an item's pixel icon. */
-export const arenaItemURL = (id: string, scale = 2) => { const [s, p] = art(id); return iconURL(s, p, scale); };
-/** The item's icon on a canvas (for drawing on the board). */
+/** Hình món đồ (SVG vẽ tay, xem itemArt.ts); `scale` giữ lại cho tương thích, không còn dùng. */
+export const arenaItemURL = (id: string, _scale = 2) => {
+  const t = ITEMS[id]?.trait;
+  return itemArtURL(id, t ? { color: TRAITS[t]?.color ?? "#c8ccd4", glyph: TRAIT_GLYPH[t] ?? "hexgem" } : undefined);
+};
+/** (cũ) icon pixel trên canvas. */
 export const arenaItemCanvas = (id: string, scale = 1) => { const [s, p] = art(id); return iconCanvas(s, p, scale); };

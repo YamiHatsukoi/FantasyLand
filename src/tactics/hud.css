@@ -75,7 +75,7 @@
 .g-items { position: absolute; left: calc(14px * var(--k)); top: calc(100px * var(--k)); display: grid; gap: calc(14px * var(--k)); --is: calc(96px * var(--k)); }
 .g-ibtn { position: relative; width: var(--is, calc(96px * var(--k))); height: var(--is, calc(96px * var(--k))); padding: calc(4px * var(--k)); border: 0; background: #120c04; display: grid; place-items: center; touch-action: none;
   box-shadow: 0 0 0 calc(3px * var(--k)) #8a6a2a, 0 0 0 calc(4px * var(--k)) #2a1a06, 0 calc(4px * var(--k)) calc(8px * var(--k)) rgba(0, 0, 0, .6); }
-.g-ibtn img { width: 100%; height: 100%; image-rendering: pixelated; }
+.g-ibtn img { width: 100%; height: 100%; display: block; border-radius: calc(3px * var(--k)); }
 .g-ibtn.tool { box-shadow: 0 0 0 calc(3px * var(--k)) #3a8ab0, 0 0 0 calc(4px * var(--k)) #061a24; }
 .g-ibtn.sel { box-shadow: 0 0 0 calc(3px * var(--k)) #7ef08a, 0 0 calc(14px * var(--k)) #7ef08a; }
 .g-ibtn .n { position: absolute; right: calc(-6px * var(--k)); bottom: calc(-6px * var(--k)); font: 700 calc(16px * var(--k))/1 var(--num); background: #000; color: #fff; padding: calc(2px * var(--k)) calc(5px * var(--k)); border-radius: calc(6px * var(--k)); border: 1px solid #8a6a2a; }
