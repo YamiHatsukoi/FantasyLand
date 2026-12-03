@@ -11,24 +11,26 @@ import { rigOptsOf, isBeast } from "./actor";
 declare const __ATLAS_VER__: string;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const DB = "tf-atlas", STORE = "atlas";
-const VER = typeof __ATLAS_VER__ === "string" ? __ATLAS_VER__ : "dev";
+/** + định dạng nén (p2: giữ được ô trống; p1 cũ làm ô trống thành hình vuông đặc → bỏ). */
+const VER = `${typeof __ATLAS_VER__ === "string" ? __ATLAS_VER__ : "dev"}-p2`;
 
 /**
  * Atlas lưu nén: ảnh chỉ số chỉ dùng 2 kênh (R = nhóm màu, G = sắc độ; B = 0, A = 255 cố định), lại toàn ô trống
  * → giữ 2 kênh rồi gzip (CompressionStream, chạy ngoài luồng chính): ~95 MB còn vài MB, nạp không khựng.
  */
-async function pack(atlas: any): Promise<any> {
+export async function pack(atlas: any): Promise<any> {
   const src = atlas.data as Uint8Array, n = src.length / 4, rg = new Uint8Array(n * 2);
-  for (let i = 0; i < n; i++) { rg[i * 2] = src[i * 4]; rg[i * 2 + 1] = src[i * 4 + 1]; }
+  // ô trống (A = 0) ghi 0; ô có vẽ ghi nhóm màu + 1 (nhóm 0 vẫn phân biệt được với ô trống)
+  for (let i = 0; i < n; i++) { const on = src[i * 4 + 3] > 127; rg[i * 2] = on ? src[i * 4] + 1 : 0; rg[i * 2 + 1] = on ? src[i * 4 + 1] : 0; }
   let data: Blob | Uint8Array = rg;
   if (typeof CompressionStream !== "undefined") data = await new Response(new Blob([rg]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
   return { ...atlas, data, packed: true };
 }
-async function unpack(rec: any): Promise<any> {
+export async function unpack(rec: any): Promise<any> {
   if (!rec.packed) return rec;
   const rg = rec.data instanceof Blob ? new Uint8Array(await new Response(rec.data.stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()) : rec.data as Uint8Array;
   const n = rg.length / 2, data = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) { const a = rg[i * 2], t = rg[i * 2 + 1]; data[i * 4] = a; data[i * 4 + 1] = t; data[i * 4 + 3] = 255; }
+  for (let i = 0; i < n; i++) { const a = rg[i * 2]; if (!a) continue; data[i * 4] = a - 1; data[i * 4 + 1] = rg[i * 2 + 1]; data[i * 4 + 3] = 255; }
   const { packed: _p, ...rest } = rec;
   return { ...rest, data };
 }
