@@ -636,8 +636,6 @@ export class TacticsView {
         this.cur = { uid: e.uid, rel, meteor: e.spell.fx.some((x) => x.o.fx === "meteor"), whirl, hex: f ? `${f.x},${f.y}` : "", bolts: new Map() };
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
-        // tên chiêu nổi trên đầu để biết tướng vừa dùng chiêu gì
-        this.text(new THREE.Vector3(s.px, s.actor.height + 0.9, s.pz), `${e.spell.icon} ${e.spell.name}`, "spell", false, EL_COL[e.spell.el], false);
         this.snd("cast", 140, e.spell.el);
         this.later(rel, () => this.castFx(e, b, big));
         break;

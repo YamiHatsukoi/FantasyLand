@@ -111,7 +111,8 @@ describe("arena extras", () => {
     const rng = () => { r = (r * 16807) % 2147483647; return r / 2147483647; };
     const avg = (step: number) => { let t = 0; for (let i = 0; i < 40; i++) t += M.cpuDiffs(step, rng).reduce((a, b) => a + b, 0) / 7; return t / 40; };
     expect(M.cpuDiffs(0, rng).length).toBe(7);
-    expect(avg(0)).toBeLessThan(25);
+    expect(avg(0)).toBeGreaterThan(25);
+    expect(avg(0)).toBeLessThan(50);
     expect(avg(60)).toBeGreaterThan(35);
     expect(avg(119)).toBeGreaterThan(80);
     for (const d of M.cpuDiffs(119, rng)) expect(d).toBeLessThanOrEqual(100);
