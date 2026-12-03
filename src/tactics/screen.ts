@@ -117,7 +117,8 @@ function popup(host: HTMLElement, content: Node, cls = ""): () => void {
   back.addEventListener("pointerdown", (e) => { if (e.target === back) close(); });
   back.append(box);
   host.append(back);
-  const close = () => back.remove();
+  sfx("open");
+  const close = () => { if (back.isConnected) sfx("close"); back.remove(); };
   return close;
 }
 
@@ -126,6 +127,11 @@ export interface TacticsHooks { leave: () => void }
 
 export function mountTactics(root: HTMLElement, session: Session, hooks: TacticsHooks): Screen {
   const el = h("div", { class: "tf-screen" });
+  // tiếng bấm chung cho mọi nút (nút mua / KN / làm mới / đóng đã có tiếng riêng)
+  el.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest?.("button");
+    if (b && !b.disabled && !b.closest(".g-shop, .g-orb, .tf-x, .g-ibtn, .g-play")) sfx("click");
+  }, true);
   root.append(el);
   const stage = h("div", { class: "tf-stage" });
   const ui = h("div", { class: "tf-ui" });
@@ -537,7 +543,9 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     // ----- vẽ lại giao diện
     let lastShopShown = false;
     const isPlanning = () => (m.phase === "plan" || m.phase === "augment") && !battle;
-    const shopShown = () => shopOpen && isPlanning() && !(m.phase === "augment" && !augHidden);
+    /** Mua bán ở cửa hàng: lúc chuẩn bị và cả lúc đang đánh (tướng mua vào hàng chờ, như TFT). */
+    const canShop = () => isPlanning() || (!!battle && battle.winner === null);
+    const shopShown = () => shopOpen && canShop() && !(m.phase === "augment" && !augHidden);
     function refresh() {
       const p = me();
       const planning = isPlanning();
@@ -548,7 +556,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       renderCorners();
       renderLeft();
       renderPlayers();
-      renderShop(planning);
+      renderShop(canShop());
       const onB = M.onBoard(p).length, capN = M.boardSize(p);
       cap.className = `g-cap ${onB < capN ? "warn" : ""}`;
       cap.replaceChildren(icon("helmet"), `${onB}/${capN}`);
@@ -583,7 +591,6 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
 
     function renderCorners() {
       const p = me();
-      const planning = isPlanning();
       // trên trái: chuyển Tộc hệ / Trang bị, số trang bị đang có
       const nItems = p.items.length;
       tl.replaceChildren(h("div", { class: "g-pill" },
@@ -596,7 +603,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         h("button", { class: "g-rbtn", type: "button", title: "Tạm dừng", onclick: openMenu }, icon("gear")));
       // dưới trái: Mua KN
       const need = M.XP_NEXT[p.level] || 0;
-      const xpBtn = h("button", { class: "g-orb xpb", type: "button", disabled: !planning || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "levelup") },
+      const xpBtn = h("button", { class: "g-orb xpb", type: "button", disabled: !canShop() || p.level >= M.MAX_LEVEL, onclick: () => act(M.buyXp(m, p), "coin") },
         h("b", null, "Mua KN"), h("span", { class: "pr" }, icon("coin"), String(M.xpCost(p))));
       // vòng KN giữ nguyên phần tử để chạy mượt (CSS @property --xp); lên cấp thì loé sáng
       xpBox.style.setProperty("--xp", String(need ? (p.xp / need) * 100 : 100));
@@ -605,7 +612,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       xpBtn.classList.add("xpb2");
       xpBox.querySelector(".g-orb.xpb")?.remove();
       xpBox.insertBefore(xpBtn, xpLv);
-      if (prevLevel && p.level > prevLevel) pulse(xpBox, "lvup", 900);
+      if (prevLevel && p.level > prevLevel) { pulse(xpBox, "lvup", 900); sfx("levelup"); }
       prevLevel = p.level;
       // dưới phải: vàng (chạm để mở / đóng cửa hàng), chuỗi thắng / thua, đồng lãi
       const interest = M.interestOf(p);
@@ -613,7 +620,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       if (prevGold >= 0 && prevGold !== p.gold) { countTo(goldNum, prevGold, p.gold); requestAnimationFrame(() => pulse(goldBox, p.gold > prevGoldShown ? "gain" : "spend", 450)); }
       const prevGoldShown = prevGold;
       prevGold = p.gold;
-      const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!isPlanning()) { openIncome(); return; } shopOpen = !shopOpen; refresh(); } },
+      const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!canShop()) { openIncome(); return; } shopOpen = !shopOpen; sfx(shopOpen ? "open" : "close"); refresh(); } },
         h("span", { class: "bag" }, icon("bag")), goldNum,
         h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))));
       goldBox.replaceChildren();
@@ -622,7 +629,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         goldBtn]);
       // Làm mới (chỉ khi cửa hàng mở)
       rollBtn.hidden = !shopShown();
-      rollBtn.disabled = !planning;
+      rollBtn.disabled = !canShop();
       rollBtn.replaceChildren(h("b", null, "Làm mới"), h("span", { class: "pr" }, p.freeRollsLeft > 0 ? `Miễn phí ×${p.freeRollsLeft}` : [icon("coin"), String(M.REROLL_COST)]));
     }
 
@@ -737,7 +744,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       else {
         sfx(sound);
         // ghép sao: hiệu ứng trên sân
-        for (const u of me().units) { const was = starsBefore.get(u.uid); if (was !== undefined && u.star > was) view.starUp(u.uid, u.star); }
+        for (const u of me().units) { const was = starsBefore.get(u.uid); if (was !== undefined && u.star > was) { view.starUp(u.uid, u.star); sfx(u.star >= 3 ? "revive" : "enhance"); } }
       }
       snapStars();
       storeMatch(session, m);
@@ -889,6 +896,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           const inc = me().lastIncome;
           if (inc && m.stage + m.round > 2) toast(`+${inc.total} vàng (${inc.base} cơ bản + ${inc.interest} lãi${inc.streak ? ` + ${inc.streak} chuỗi` : ""}${inc.extra ? ` + ${inc.extra} Lõi` : ""})`, "good");
           showBanner(`Vòng ${M.roundLabel(m)}`, KIND_NAME[M.currentKind(m)]);
+          sfx("notify"); if (inc && inc.total > 0) setTimeout(() => sfx("coin"), 350);
           shopOpen = true;
         }
         view.hideCarousel();
@@ -918,6 +926,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       acc = 0;
       shopOpen = false;
       view.setBattle(battle);
+      sfx("charge");
       refresh();
       setTimeout(setInsets, 0);
       const opp = m.players[f.b];
@@ -964,6 +973,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     function openAugment() {
       const p = me();
       if (!p.augmentOffer) { m.phase = "plan"; refresh(); return; }
+      sfx("transition");
       const TIER = ["", "Bạc", "Vàng", "Lăng Kính"];
       const render = () => {
         const offer = p.augmentOffer ?? [];
@@ -1058,11 +1068,19 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const val = (f: Fighter) => (dmgTab === "dealt" ? f.dealt : dmgTab === "taken" ? f.taken : f.healed + f.shielded);
       const list = b.fighters.filter((f) => f.side === 0 && !f.decoy).sort((a, c) => val(c) - val(a));
       const max = Math.max(1, ...list.map(val));
+      // thanh chia màu theo loại: vật lý cam, phép xanh, chuẩn trắng; hồi máu xanh lá, khiên xám bạc
+      const segs = (f: Fighter): [number, string][] => {
+        if (dmgTab === "healed") return [[f.healed, "heal"], [f.shielded, "shield"]];
+        const k = dmgTab === "dealt" ? f.dealtK : f.takenK;
+        return [[k[0], "phys"], [k[1], "magic"], [k[2], "true"]];
+      };
       const TABS = [["dealt", "sword", "Sát thương gây ra"], ["taken", "shield", "Sát thương nhận vào"], ["healed", "heart", "Hồi máu / khiên"]] as const;
       dmg.replaceChildren(
         h("div", { class: "hd" }, TABS.find((t) => t[0] === dmgTab)![2]),
         ...list.map((f) => h("div", { class: `row ${f.alive ? "" : "dead"} ${dmgTab}` }, h("img", { src: view.portrait(f.unit.id), alt: "", title: f.unit.name }),
-          h("div", { class: "v" }, h("b", null, fmt(val(f))), h("div", { class: "bar" }, h("i", { style: `width:${(val(f) / max) * 100}%` }))))),
+          h("div", { class: "v" }, h("b", null, fmt(val(f))), h("div", { class: "bar" }, segs(f).map(([n, c]) => (n > 0 ? h("i", { class: c, style: `width:${(n / max) * 100}%` }) : null)))))),
+        dmgTab !== "healed" ? h("div", { class: "lg" }, h("span", { class: "phys" }, "Vật lý"), h("span", { class: "magic" }, "Phép"), h("span", { class: "true" }, "Chuẩn"))
+          : h("div", { class: "lg" }, h("span", { class: "heal" }, "Hồi máu"), h("span", { class: "shield" }, "Khiên")),
         h("div", { class: "tabs" }, TABS.map(([k, ic, n]) => h("button", { class: dmgTab === k ? "on" : "", type: "button", title: n, onclick: () => { dmgTab = k; renderDmg(); } }, icon(ic)))));
     }
 
@@ -1084,7 +1102,9 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       }
       if (battle && battle.winner !== null && !finishing) { finishing = true; view.takeEvents(); setTimeout(endFight, 900); }
       if (!battle && m.phase === "plan" && save.timer) {
+        const was = Math.ceil(planT);
         planT -= dt;
+        if (Math.ceil(planT) < was && was <= 5 && planT > 0) sfx("blip", String(was <= 2 ? 660 : 440));
         if (planT <= 0) { planT = 0; startFight(); }
       }
       hudT += dt;

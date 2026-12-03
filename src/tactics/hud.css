@@ -215,9 +215,13 @@
 .tf-screen .tf-dmg .row img { width: calc(58px * var(--k)); height: calc(58px * var(--k)); object-fit: cover; image-rendering: pixelated; background: #0a2028; box-shadow: 0 0 0 calc(2px * var(--k)) #3a5a64; border-radius: 0; }
 .tf-screen .tf-dmg .row .v b { font: 800 calc(24px * var(--k))/1.1 var(--num); color: #fff; }
 .tf-screen .tf-dmg .row .bar { height: calc(12px * var(--k)); background: #16262c; margin-top: calc(4px * var(--k)); position: relative; overflow: hidden; border-radius: 0; }
-.tf-screen .tf-dmg .row .bar i { display: block; height: 100%; background: linear-gradient(90deg, #c8801a, #f0b040); }
-.tf-screen .tf-dmg .row.taken .bar i { background: linear-gradient(90deg, #2a6a8a, #5ab0d8); }
-.tf-screen .tf-dmg .row.healed .bar i { background: linear-gradient(90deg, #2a8a4a, #6ad870); }
+.tf-screen .tf-dmg .row .bar { display: flex; }
+.tf-screen .tf-dmg .row .bar i { display: block; height: 100%; flex: none; }
+.tf-screen .tf-dmg .phys { --c: #f08a2a; } .tf-screen .tf-dmg .magic { --c: #4a9aff; } .tf-screen .tf-dmg .true { --c: #f0f0f0; }
+.tf-screen .tf-dmg .heal { --c: #5ad86a; } .tf-screen .tf-dmg .shield { --c: #b8c4d0; }
+.tf-screen .tf-dmg .row .bar i { background: var(--c); box-shadow: inset 0 calc(-3px * var(--k)) 0 rgba(0, 0, 0, .25); }
+.tf-screen .tf-dmg .lg { display: flex; gap: calc(12px * var(--k)); margin-top: calc(8px * var(--k)); font: 600 calc(15px * var(--k))/1 var(--num); color: #9ab0b8; }
+.tf-screen .tf-dmg .lg span::before { content: ""; display: inline-block; width: calc(10px * var(--k)); height: calc(10px * var(--k)); margin-right: calc(5px * var(--k)); background: var(--c); vertical-align: middle; }
 .tf-screen .tf-dmg .row.dead { opacity: .45; }
 .tf-screen .tf-dmg .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(8px * var(--k)); margin-top: calc(4px * var(--k)); }
 .tf-screen .tf-dmg .tabs button { flex: 1; height: calc(56px * var(--k)); border: 0; background: #0a2a32; color: #4c8c98; font-size: calc(28px * var(--k)); display: grid; place-items: center; box-shadow: inset 0 0 0 calc(2px * var(--k)) #1a4a54; }

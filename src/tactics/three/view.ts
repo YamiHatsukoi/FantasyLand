@@ -81,6 +81,22 @@ export class TacticsView {
   private uTime = { value: 0 };
   private arena!: ArenaHandles;
   private tiles: { x: number; y: number; p: THREE.Vector3 }[] = [];
+  /** Ô sáng màu theo giá dưới chân tướng của mình lúc xếp đội (khoá theo key tướng). */
+  private costTiles = new Map<string, THREE.Group>();
+  private costTile(key: string, cost: number): THREE.Group {
+    let g = this.costTiles.get(key);
+    if (g && g.userData.cost === cost) return g;
+    if (g) { this.scene.remove(g); g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).geometry.dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); } }); }
+    g = new THREE.Group();
+    g.userData.cost = cost;
+    const col = new THREE.Color(COST_COL[cost] ?? "#ffffff");
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(HEX * 0.5 - 0.1, 6, Math.PI / 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.32, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(HEX * 0.5 - 0.26, HEX * 0.5 - 0.08, 6, 1, Math.PI / 6), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false }));
+    for (const m of [fill, ring]) { m.rotation.x = -Math.PI / 2; m.renderOrder = 2; g.add(m); }
+    this.scene.add(g);
+    this.costTiles.set(key, g);
+    return g;
+  }
   private shown = new Map<string, Shown>();
   readonly fx: FxSystem;
   private timers: { at: number; fn: () => void }[] = [];
@@ -336,6 +352,8 @@ export class TacticsView {
     s.actor.dispose();
     s.hud.remove();
     this.shown.delete(key);
+    const g = this.costTiles.get(key);
+    if (g) { this.scene.remove(g); g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).geometry.dispose(); ((o as THREE.Mesh).material as THREE.Material).dispose(); } }); this.costTiles.delete(key); }
   }
   // ---------------------------------------------------------- hình trạng thái của chiêu mới
   private stMats: Record<string, THREE.Material> | null = null;
@@ -778,7 +796,8 @@ export class TacticsView {
     else if (e.atk) this.snd("hit", 75);
     else if (e.from !== undefined) this.snd("impact", 110, e.el);
     s.actor.hurt(e.crit || e.amount > 300);
-    this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), e.crit ? `${e.amount}!` : String(e.amount), e.trueDmg ? "true" : e.magic ? "magic" : "phys", e.crit);
+    // chí mạng: số to kèm biểu tượng nổ (CSS .tf-num.crit::before)
+    this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), String(e.amount), `${e.trueDmg ? "true" : e.magic ? "magic" : "phys"}${e.crit ? " crit" : ""}`, e.crit);
     this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
   }
 
@@ -837,6 +856,7 @@ export class TacticsView {
     if (this.introT > 0) this.introT = Math.max(0, this.introT - dt);
     this.warmStep();
     const seen = new Set<string>();
+    for (const g of this.costTiles.values()) g.visible = false;
     if (this.battle) this.safe("battle", () => this.syncBattle(dt, seen));
     else this.safe("plan", () => this.syncPlan(dt, seen));
     // trong trận: tướng hàng chờ vẫn đứng ở hàng chờ (trước đây bị ẩn hết lúc vào trận)
@@ -873,6 +893,15 @@ export class TacticsView {
       } else p = u.bench >= 0 ? benchPos(u.bench, enemy) : enemy ? hexPos(COLS - 1 - u.x, ROWS - 1 - u.y) : hexPos(u.x, u.y);
       // tướng vừa xuất hiện: đặt thẳng vào chỗ (trước đây trượt từ giữa sân tới → nhân vật ở sảnh lướt / giật khi mới hiện)
       if (!s.placed) { s.placed = true; s.px = p.x; s.pz = p.z; }
+      // ô dưới chân sáng màu theo giá (chỉ tướng của mình đang trên sân, lúc chưa đánh, không đang bị kéo)
+      if (!enemy && !this.battle && !this.showcase && u.bench < 0 && !(this.drag && key === `p:${this.drag.uid}`)) {
+        const g = this.costTile(key, arenaUnit(u.unitId)?.cost ?? 1);
+        const hp0 = hexPos(u.x, u.y);
+        g.position.set(hp0.x, 0.045, hp0.z);
+        g.visible = true;
+        const pulse = 0.8 + Math.sin(this.time * 3 + hp0.x) * 0.2;
+        (g.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.34 * pulse + 0.1;
+      }
       const k = Math.min(1, dt * 14);
       const moving = Math.hypot(p.x - s.px, p.z - s.pz) > 0.05;
       s.px += (p.x - s.px) * k; s.pz += (p.z - s.pz) * k;
@@ -1039,6 +1068,8 @@ export class TacticsView {
     this.scene.remove(this.carousel.root);
     for (const sl of this.carousel.slots) this.drop(sl.s.key);
     this.carousel = null;
+    // chợ ẩn hết tướng trên sân / hàng chờ (frameCarousel): rời chợ thì hiện lại (trước đây về sân không thấy tướng đâu)
+    if (!this.battle) for (const s of this.shown.values()) { s.actor.setVisible(true); s.hud.style.display = ""; }
   }
   /** Gọi mỗi khung khi đang ở Chợ Tướng (thay cho syncPlan). */
   carouselFrame(dt: number) {

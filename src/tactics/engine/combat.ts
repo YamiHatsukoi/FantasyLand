@@ -67,6 +67,8 @@ export interface Fighter {
   flags: Set<string>; stacks: number; revived: boolean;
   /** Fight stats: damage dealt and taken, damage stopped by own armor / resist / shields, healing and shields given, armor buffs given. */
   dealt: number; taken: number; healed: number; blocked: number; shielded: number; guarded: number;
+  /** Sát thương gây ra / nhận vào chia theo loại: [vật lý, phép, chuẩn]. */
+  dealtK: [number, number, number]; takenK: [number, number, number];
   /** Spell twists: how strong the effects being run are, and how many casts so far. */
   castMult: number; casts: number;
   /** Trang bị Mùa 18: năng lượng hồi mỗi giây, hệ số năng lượng nhận, giảm giáp / giảm kháng phép, cộng dồn Kraken / Chuỳ Đột Kích. */
@@ -172,7 +174,7 @@ export class ArenaBattle {
       frenzy: 0, haste: 0, hasteV: 0, critUp: 0, rally: 0, rallyV: 0, guard: 0, guardV: 0,
       perm: {}, struck: 0,
       critV: 0, ampT: 0, ampV: 0, vampT: 0, vampV: 0, dodgeT: 0, dodgeV: 0, mirrorV: 0.6,
-      dots: [], shields: [], flags: new Set(), stacks: 0, revived: false, dealt: 0, taken: 0, healed: 0, blocked: 0, shielded: 0, guarded: 0, castMult: 1, casts: 0,
+      dots: [], shields: [], flags: new Set(), stacks: 0, revived: false, dealt: 0, taken: 0, healed: 0, blocked: 0, shielded: 0, guarded: 0, dealtK: [0, 0, 0], takenK: [0, 0, 0], castMult: 1, casts: 0,
       regen: 0, manaK: 1, sunder: 0, mrShred: 0, kraken: 0, strike: 0, strikeT: 0, overheal: 0, frost: 0, frostCd: 0, frozenT: 0,
     };
     f.ad = f.baseAd;
@@ -532,6 +534,8 @@ export class ArenaBattle {
     tg.hp -= left;
     tg.taken += dmg;
     src.dealt += dmg;
+    const ki = kind === "phys" ? 0 : kind === "magic" ? 1 : 2;
+    tg.takenK[ki] += dmg; src.dealtK[ki] += dmg;
     this.events.push({ t: "hit", uid: tg.uid, from: src.uid, atk: !!o.attack, amount: dmg, abs: dmg - left, crit: !!o.crit, magic: kind === "magic", trueDmg: kind === "true", el: src.unit.origin });
     // mana from being hit
     if (!o.dot) tg.mana = Math.min(tg.maxMana, tg.mana + Math.min(15, 1 + dmg * 0.03));
