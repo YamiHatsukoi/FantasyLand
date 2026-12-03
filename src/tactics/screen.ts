@@ -471,8 +471,14 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const countTo = (el: HTMLElement, from: number, to: number) => {
       if (from < 0 || from === to) { el.textContent = String(to); return; }
       const t0 = performance.now(), D = 380;
-      const step = () => { const k = Math.min(1, (performance.now() - t0) / D); el.textContent = String(Math.round(from + (to - from) * (1 - (1 - k) ** 3))); if (k < 1 && el.isConnected) requestAnimationFrame(step); };
-      step();
+      // ô số vừa tạo, chưa gắn vào màn hình: đợi khung sau mới kiểm tra isConnected (trước đây dừng ngay ở số cũ → vàng không cập nhật)
+      el.textContent = String(from);
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / D);
+        el.textContent = String(Math.round(from + (to - from) * (1 - (1 - k) ** 3)));
+        if (k < 1 && (el.isConnected || performance.now() - t0 < 100)) requestAnimationFrame(step); else el.textContent = String(to);
+      };
+      requestAnimationFrame(step);
     };
     const goldBox = h("div", { class: "g-gold" });
     const rollBtn = h("button", { class: "g-orb rollb", type: "button" });
@@ -652,7 +658,15 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       const p = me();
       const slots: { it: string; i: number; n: number }[] = [];
       p.items.forEach((it, i) => { const same = isTool(it) ? slots.find((x) => x.it === it) : undefined; if (same) same.n++; else slots.push({ it, i, n: 1 }); });
-      itemsCol.className = `g-items ${slots.length <= 5 ? "one" : ""}`;
+      // tối đa 2 cột, chỉ cao tới phía trên vòng Mua KN (trước đây nhiều đồ là đè lên nút KN);
+      // nhiều đồ quá thì thu nhỏ ô lại cho vừa (thêm cột thì chui dưới bảng cửa hàng)
+      const k = Number(getComputedStyle(el).getPropertyValue("--k")) || 1;
+      const room = xpBox.getBoundingClientRect().top - 44 * k - itemsCol.getBoundingClientRect().top;
+      const cols = slots.length <= 5 ? 1 : 2, rows = Math.max(1, Math.ceil(slots.length / cols)), gap = 14 * k;
+      const size = room > 0 ? Math.max(44 * k, Math.min(96 * k, (room + gap) / rows - gap)) : 96 * k;
+      itemsCol.className = "g-items";
+      itemsCol.style.setProperty("--is", `${size.toFixed(1)}px`);
+      itemsCol.style.gridTemplateColumns = `repeat(${cols}, var(--is))`;
       itemsCol.replaceChildren(...slots.map(({ it, i, n }) => {
         const b = h("button", { class: `g-ibtn ${isComponent(it) ? "comp" : isTool(it) ? "tool" : "done"} ${selItem === i ? "sel" : ""}`, type: "button", "data-i": String(i) }, itemImg(it), n > 1 ? h("span", { class: "n" }, `×${n}`) : null);
         bindItem(b, i);
