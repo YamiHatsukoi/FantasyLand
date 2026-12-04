@@ -182,26 +182,47 @@ export class TacticsView {
   // ------------------------------------------------------------ chất lượng (tự hạ khi máy chậm)
   private quality = 2;
   private fpsAcc = 0; private fpsN = 0; private fpsWait = 3;
-  /** 2 đầy đủ · 1 vừa (bóng 1024, ít hạt, không đèn loé) · 0 thấp (không bóng, độ phân giải 0,8). */
+  /** Người chơi chọn mức cố định trong cài đặt → không tự hạ nữa. */
+  autoQ = true;
+  /** Giảm hiệu ứng chiêu (ít hạt, không loé sáng) bất kể mức chất lượng. */
+  fxLow = false;
+  /** Hiện số sát thương bay lên. */
+  showNums = true;
+  /** FPS đo được (cập nhật mỗi ~0,5 s). */
+  fpsNow = 0;
+  private fpsT = 0; private fpsC = 0;
+  get qualityLevel() { return this.quality; }
+  /** 2 cao (nét tối đa 2x) · 1 vừa (1,5x, ít hạt) · 0 thấp (1,2x, không loé) · -1 rất thấp (1x). */
   setQuality(q: number) {
     this.quality = q;
-    this.fx.quality = q;
-    // điện thoại màn 3x: vẽ dưới 1.5x là nhoè thấy rõ → mức thấp nhất vẫn giữ 1.5 (đã bỏ shadow map nên đủ nhẹ)
-    const pr = q >= 1 ? this.pixelRatio : Math.min(this.pixelRatio, 1.5);
+    this.fx.quality = this.fxLow ? 0 : Math.max(0, Math.min(2, q));
+    const pr = q >= 2 ? this.pixelRatio : q === 1 ? Math.min(this.pixelRatio, 1.5) : q === 0 ? Math.min(this.pixelRatio, 1.2) : 1;
     this.renderer.setPixelRatio(pr);
     this.fx.setPixelRatio(pr);
     this.renderer.setSize(this.w, this.h, false);
+  }
+  /** Cài đặt đồ hoạ: mức ("auto" = tự hạ khi máy chậm), giảm hiệu ứng, số sát thương. */
+  applyGfx(g: { q: "auto" | number; fxLow: boolean; nums: boolean }) {
+    this.autoQ = g.q === "auto";
+    this.fxLow = g.fxLow;
+    this.showNums = g.nums;
+    this.setQuality(g.q === "auto" ? (this.mobile ? 1 : 2) : g.q);
+    this.fpsWait = 3; this.fpsAcc = 0; this.fpsN = 0;
   }
   /** Tạm không đo FPS (đang nạp nhân vật: khựng do nạp, không phải do máy yếu → khỏi hạ chất lượng oan). */
   holdQuality(on: boolean) { this.fpsWait = on ? 1e9 : 3; this.fpsAcc = 0; this.fpsN = 0; }
   /** Đo FPS vài giây một lần; chậm thì hạ chất lượng một bậc (không nâng lại để khỏi giật qua lại). */
   private autoQuality(dt: number) {
+    this.fpsT += dt; this.fpsC++;
+    if (this.fpsT >= 0.5) { this.fpsNow = this.fpsC / this.fpsT; this.fpsT = 0; this.fpsC = 0; }
+    if (!this.autoQ) return;
     if (this.fpsWait > 0) { this.fpsWait -= dt; return; }
     this.fpsAcc += dt; this.fpsN++;
     if (this.fpsAcc < 2.5) return;
     const fps = this.fpsN / this.fpsAcc;
     this.fpsAcc = 0; this.fpsN = 0;
     if (fps < 42 && this.quality > 0) { this.setQuality(this.quality - 1); this.fpsWait = 2; }
+    else if (fps < 28 && this.quality === 0) { this.setQuality(-1); this.fpsWait = 2; }
   }
 
   // ------------------------------------------------------------ kích thước, camera
@@ -800,9 +821,10 @@ export class TacticsView {
     else if (e.atk) this.snd("hit", 75);
     else if (e.from !== undefined) this.snd("impact", 110, e.el);
     s.actor.hurt(e.crit || e.amount > 300);
+    this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
+    if (!this.showNums) return;
     // chí mạng: số to kèm biểu tượng nổ (CSS .tf-num.crit::before)
     this.text(new THREE.Vector3(s.px, s.actor.height + 0.2, s.pz), String(e.amount), `${e.trueDmg ? "true" : e.magic ? "magic" : "phys"}${e.crit ? " crit" : ""}`, e.crit);
-    this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
   }
 
   private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }, flight = 0) {

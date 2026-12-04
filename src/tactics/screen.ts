@@ -110,6 +110,34 @@ function soundPanel(): HTMLElement {
   };
   return h("div", { class: "tf-snd" }, h("h3", null, icon("sound"), " Âm thanh"), row("Nhạc nền", "music", "musicVol"), row("Hiệu ứng", "sfx", "sfxVol"));
 }
+// ------------------------------------------------------------ cài đặt đồ hoạ (lưu trên máy này)
+interface Gfx { q: "auto" | number; fxLow: boolean; nums: boolean; fps: boolean }
+const GFX_KEY = "tf.gfx";
+function loadGfx(): Gfx {
+  const d: Gfx = { q: "auto", fxLow: false, nums: true, fps: false };
+  try { return { ...d, ...(JSON.parse(localStorage.getItem(GFX_KEY) ?? "{}") as Partial<Gfx>) }; } catch { return d; }
+}
+function gfxPanel(view: TacticsView, g: Gfx, onChange: () => void): HTMLElement {
+  const save = () => { localStorage.setItem(GFX_KEY, JSON.stringify(g)); view.applyGfx(g); onChange(); sfx("click"); };
+  const body = h("div", { class: "tf-gfx" });
+  const render = () => {
+    const seg = <T,>(label: string, opts: [T, string][], cur: T, set: (v: T) => void, note?: string) =>
+      h("div", { class: "tf-gfx-row" }, h("span", { class: "lb" }, label),
+        h("div", { class: "seg" }, opts.map(([v, n]) => h("button", { class: `tf-tog ${v === cur ? "on" : ""}`, type: "button", onclick: () => { set(v); save(); render(); } }, n))),
+        note ? h("small", { class: "muted" }, note) : null);
+    const lvl = view.qualityLevel;
+    const now = ["Rất thấp", "Thấp", "Vừa", "Cao"][lvl + 1] ?? "";
+    body.replaceChildren(
+      h("h3", null, icon("gear"), " Đồ hoạ"),
+      seg<"auto" | number>("Chất lượng", [["auto", "Tự động"], [2, "Cao"], [1, "Vừa"], [0, "Thấp"], [-1, "Rất thấp"]], g.q, (v) => { g.q = v; },
+        g.q === "auto" ? `Đang ở mức: ${now} (máy chậm thì tự hạ)` : "Thấp hơn = hình kém nét hơn nhưng mượt hơn"),
+      seg("Hiệu ứng chiêu", [[false, "Đầy đủ"], [true, "Giảm"]], g.fxLow, (v) => { g.fxLow = v; }),
+      seg("Số sát thương", [[true, "Bật"], [false, "Tắt"]], g.nums, (v) => { g.nums = v; }),
+      seg("Hiện FPS", [[true, "Bật"], [false, "Tắt"]], g.fps, (v) => { g.fps = v; }));
+  };
+  render();
+  return body;
+}
 /** Hiệu ứng đẩy lên thẻ nổi giữa màn hình, chạm ra ngoài để đóng. */
 function popup(host: HTMLElement, content: Node, cls = ""): () => void {
   const back = h("div", { class: "tf-pop-back" });
@@ -137,6 +165,15 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   const ui = h("div", { class: "tf-ui" });
   el.append(stage, ui);
   const view = new TacticsView(stage);
+  const gfx = loadGfx();
+  view.applyGfx(gfx);
+  // đồng hồ FPS góc màn hình (bật trong Đồ hoạ)
+  const fpsEl = h("div", { class: "tf-fps hidden" });
+  stage.append(fpsEl);
+  let fpsT = 0;
+  const showGfx = () => fpsEl.classList.toggle("hidden", !gfx.fps);
+  showGfx();
+  const openGfx = (host: HTMLElement) => popup(host, gfxPanel(view, gfx, showGfx));
   // lỗi vẽ / hiệu ứng: báo một dòng lên màn hình (chụp lại gửi để sửa), trận vẫn chạy tiếp
   view.onError = (msg) => toast(`Lỗi (gửi ảnh này để sửa): ${msg.slice(0, 220)}`, "bad", 9000);
   if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__tf = { view, M, ARENAS, arenaOf, openArenas: () => openArenas() };
@@ -172,10 +209,13 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
   let last = performance.now();
   const loop = (now: number) => {
     if (!alive) return;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    // thời gian thật giữa hai khung (tối đa 0,25 s cho khỏi nhảy cóc sau khi chuyển tab): máy vẽ chậm thì trận
+    // vẫn chạy đúng tốc độ (engine bù thêm bước), không bị "quay chậm" như khi kẹp ở 0,05 s
+    const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     // một lỗi vẽ / hiệu ứng không được làm đứng cả trận: ghi lại rồi chạy tiếp khung sau
     try { tick(dt); } catch (e) { view.oops("vòng lặp", e); }
+    if (gfx.fps && (fpsT += dt) > 0.5) { fpsT = 0; fpsEl.textContent = `${Math.round(view.fpsNow)} FPS`; }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -280,7 +320,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           h("i", { class: "bar" }, h("i", { style: `width:${lpPct}%` }))),
         mi("store", "CỬA HÀNG SÂN", `${save.arenas.length}/${ARENAS.length} sân · đang dùng ${arenaOf(save.arena).name}`, openArenas),
         mi("book", "BỘ SƯU TẬP", "60 tướng, chiêu và chỉ số", openCollection),
-        h("div", { class: "g-minis" }, mini("hex", "Tộc hệ", openTraits), mini("sword", "Trang bị", openItems), mini("gem", "Lõi", openAugments), mini("scroll", "Cách chơi", openRules), mini("sound", "Âm thanh", () => popup(ui, soundPanel())))),
+        h("div", { class: "g-minis" }, mini("hex", "Tộc hệ", openTraits), mini("sword", "Trang bị", openItems), mini("gem", "Lõi", openAugments), mini("scroll", "Cách chơi", openRules), mini("sound", "Âm thanh", () => popup(ui, soundPanel())), mini("gear", "Đồ hoạ", () => openGfx(ui)))),
       h("div", { class: "g-playbox" },
         saved ? h("div", { class: "g-resume g-sh" }, `Trận đang dở · vòng ${M.roundLabel(saved)} · máu ${Math.max(0, M.human(saved).hp)}`,
           h("button", { type: "button", onclick: async () => { if (await confirmBox("Bỏ trận", "Bỏ trận đang dở sẽ tính là hạng 8. Chắc chứ?", "Bỏ trận")) { leaveLobby(); finishMatch(saved, 8); } } }, "Bỏ trận")) : null,
@@ -525,6 +565,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openRules(); } }, "Cách chơi"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openItems(); } }, "Bảng ghép đồ"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); popup(ui, soundPanel()); } }, "Âm thanh / Nhạc"),
+        h("button", { class: "tf-btn", type: "button", onclick: () => { close(); openGfx(ui); } }, "Đồ hoạ"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); save.timer = !save.timer; storeSave(session, save); refresh(); } }, save.timer ? "Tắt giới hạn thời gian" : "Bật giới hạn thời gian"),
         h("button", { class: "tf-btn", type: "button", onclick: () => { close(); stop(); lobby(); } }, "Về sảnh (giữ trận)"),
         h("button", { class: "tf-btn danger", type: "button", onclick: async () => { close(); if (await confirmBox("Rời trận", "Rời trận sẽ tính là hạng 8.", "Rời trận")) { stop(); finishMatch(m, 8); } } }, "Rời trận")));
