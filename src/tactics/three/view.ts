@@ -637,7 +637,7 @@ export class TacticsView {
         const rel = s.actor.cast(e.spell.fx);
         const f = b.fighters.find((x) => x.uid === e.uid);
         const whirl = e.spell.fx.some((x) => x.k === "dmg" && (x.w ?? "").startsWith("me") && (x.o.fx === "ring" || x.o.fx === "slash"));
-        this.cur = { uid: e.uid, rel, meteor: e.spell.fx.some((x) => x.o.fx === "meteor"), whirl, hex: f ? `${f.x},${f.y}` : "", bolts: new Map() };
+        this.cur = { uid: e.uid, rel, whirl, hex: f ? `${f.x},${f.y}` : "" };
         const big = e.spell.ult || s.star >= 3 || arenaUnit(s.unitId)!.cost >= 4;
         this.fx.rune(new THREE.Vector3(s.px, 0, s.pz), e.spell.el, big ? 3.2 : 2.4);
         this.snd("cast", 140, e.spell.el);
@@ -649,10 +649,11 @@ export class TacticsView {
         const c = this.cur;
         let kind = e.kind;
         if (c && c.whirl && (kind === "ring" || kind === "slash") && `${e.at.x},${e.at.y}` === c.hex) kind = "whirl";
-        if (c && kind === "bolt") c.bolts.set(`${e.at.x},${e.at.y}`, 0.22);
         if (c && c.whirl && kind === "slash") break; // đã có vòng xoáy
-        const d = c?.rel ?? 0;
-        if (d > 0.02) this.later(d, () => this.vfx(kind, e.at, e.el, e.radius, e.from)); else this.vfx(kind, e.at, e.el, e.radius, e.from);
+        // đạn phép: bay ra lúc ra tay, chạm đúng lúc engine trừ máu (e.fly giây sau khi tung)
+        const d = e.fly ? Math.max(0, Math.min(c?.rel ?? 0.3, e.fly - 0.12)) : c?.rel ?? 0;
+        const flight = e.fly ? Math.max(0.08, e.fly - d) : 0;
+        if (d > 0.02) this.later(d, () => this.vfx(kind, e.at, e.el, e.radius, e.from, flight)); else this.vfx(kind, e.at, e.el, e.radius, e.from, flight);
         break;
       }
       case "death": {
@@ -696,15 +697,16 @@ export class TacticsView {
   }
 
 
-  /** Chiêu đang tung trong lượt sự kiện này: thời điểm ra tay, có thiên thạch / chém xoáy không, ô của người tung, đạn phép. */
-  private cur: { uid: number; rel: number; meteor: boolean; whirl: boolean; hex: string; bolts: Map<string, number> } | null = null;
+  /** Chiêu đang tung trong lượt sự kiện này: thời điểm ra tay, có chém xoáy không, ô của người tung. */
+  private cur: { uid: number; rel: number; whirl: boolean; hex: string } | null = null;
   /** Đòn của chiêu chờ bao lâu mới chạm: ra tay + đường bay (đạn phép, thiên thạch rơi). */
   private spellWait(from: number | undefined, to: number, b: ArenaBattle): number {
     const c = this.cur;
     if (!c || from !== c.uid) return 0;
     const t = b.fighters.find((x) => x.uid === to);
-    const fly = t ? c.bolts.get(`${t.x},${t.y}`) : undefined;
-    return c.rel + (fly ?? (c.meteor ? 0.42 : 0.04));
+    // đòn có đạn bay thì engine đã trừ máu đúng lúc chạm (ở bước sau, không còn `cur`); đây là đòn trúng ngay khi ra tay
+    void t;
+    return c.rel + 0.04;
   }
   /** Loại đạn theo vũ khí. */
   private missileOf(w: string): "arrow" | "bolt" | "orb" | "fire" {
@@ -803,13 +805,30 @@ export class TacticsView {
     this.fx.hit(new THREE.Vector3(s.px, s.actor.height * 0.55, s.pz), e.el, e.magic, e.crit);
   }
 
-  private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }) {
+  private vfx(kind: string, at: { x: number; y: number }, el: Element, radius: number, from?: { x: number; y: number }, flight = 0) {
     const p = hexPos(at.x, at.y);
     const r = Math.max(0.6, radius) * HEX * 0.9;
     const fp = from ? hexPos(from.x, from.y) : null;
+    // đạn bay từ người tung (độ dài bay = flight, khớp lúc engine trừ máu)
+    if (fp && flight > 0) {
+      const src = fp.clone().setY(1.2), d = src.distanceTo(p);
+      src.add(p.clone().sub(fp).setY(0).normalize().multiplyScalar(0.4));
+      const sfxShot = () => this.snd("whoosh", 60);
+      switch (kind) {
+        case "bolt": sfxShot(); this.fx.missile("orb", src, () => p.clone().setY(1), el, flight, d * 0.05, true, () => this.fx.burstParticles(p.clone().setY(1), el, 8, 1.6)); return;
+        case "blade": sfxShot(); this.fx.missile("bolt", src, () => p.clone().setY(1), el, flight, 0, true, () => this.fx.slash(p.clone().setY(1.1), el, 2, true)); return;
+        case "arrow": sfxShot(); this.fx.missile("arrow", src, () => p.clone().setY(1), el, flight, d * 0.12, false); return;
+        case "ring": sfxShot(); this.fx.missile("orb", src, () => p.clone().setY(0.9), el, flight, d * 0.08, true, () => this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.7)); return;
+        // quả cầu lửa ném vồng lên từ tay người tung rồi nổ (không còn rơi từ trời)
+        case "meteor": sfxShot(); this.fx.missile("fire", src, () => p.clone().setY(0.4), el, flight, Math.max(2, d * 0.35), true, () => { this.fx.blast(p, el, r, 1); this.fx.dust(p, 12); }); return;
+        case "volley": for (let i = 0; i < 8; i++) { const a = rnd() * Math.PI * 2, rr = rnd() * r; const to = p.clone().add(new THREE.Vector3(Math.cos(a) * rr, 0.1, Math.sin(a) * rr)); const w = i * 0.03; this.later(w, () => this.fx.missile("arrow", src.clone(), () => to, el, Math.max(0.08, flight - w), src.distanceTo(to) * 0.18, false)); } sfxShot(); return;
+        // sóng xung kích lan ra từ người tung
+        case "wave": this.fx.ring(fp.clone().setY(0.1), el, HEX * 1.2, 0.3); this.fx.flash(fp.clone().setY(1), el, 1, 0.3); this.later(flight * 0.5, () => this.fx.ring(fp.clone().setY(0.1), el, HEX * 4.5, 0.6)); this.later(flight, () => this.fx.ring(fp.clone().setY(0.1), el, HEX * 8, 0.7)); return;
+      }
+    }
     switch (kind) {
       case "ring": this.fx.blast(p, el, r, radius >= 2 ? 1 : 0.6); break;
-      case "meteor": this.fx.meteor(p, el, r, () => undefined); break;
+      case "meteor": this.fx.blast(p, el, r, 1); break;
       case "bolt": if (fp) this.fx.missile("orb", fp.setY(1.2), () => p.clone().setY(1), el, 0.22, 0.3, true); break;
       case "whirl": this.fx.whirl(p, el, Math.max(1, radius) * HEX * 0.85); break;
       case "chain": if (fp) this.fx.zap(fp.setY(1.1), p.clone().setY(1.1), el); break;

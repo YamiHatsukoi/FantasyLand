@@ -88,7 +88,7 @@ export type CombatEvent =
   | { t: "heal"; uid: number; amount: number }
   | { t: "shield"; uid: number; amount: number }
   | { t: "cast"; uid: number; spell: SpellDef; targets: number[]; at?: Hex }
-  | { t: "vfx"; kind: string; at: Hex; el: Element; radius: number; from?: Hex }
+  | { t: "vfx"; kind: string; at: Hex; el: Element; radius: number; from?: Hex; /** giây tới lúc đạn chạm (đạn bay từ người tung) */ fly?: number }
   | { t: "status"; uid: number; s: Debuff | "taunt" | "stealth" | "frenzy" | "mirror" | "buff" }
   | { t: "death"; uid: number }
   | { t: "revive"; uid: number }
@@ -823,10 +823,29 @@ export class ArenaBattle {
     const targets = new Set<number>();
     let at: Hex | undefined;
     f.castMult = mult;
+    this.impact = new Map();
     try {
       for (const e of f.unit.spell.fx) { const r = this.runFx(f, e, cache, targets); at ??= r ?? undefined; }
     } finally { f.castMult = 1; }
     return { targets, at };
+  }
+
+  /** Đạn của chiêu đang tung: uid mục tiêu → giây tới lúc chạm (hiệu ứng khống chế / thiêu đốt đi kèm cũng chờ đạn tới). */
+  private impact = new Map<number, number>();
+  /** Giây từ lúc tung tới lúc đạn phép bay `d` ô chạm mục tiêu (gồm cả động tác ra tay). */
+  static flight(d: number, kind: string): number {
+    const wind = 0.4;
+    if (kind === "meteor") return wind + 0.3 + d * 0.08;
+    if (kind === "volley") return wind + 0.2 + d * 0.07;
+    if (kind === "wave") return wind + 0.05 + d * 0.07;
+    return wind + 0.06 + d * 0.06;
+  }
+  /** Chạy `fn` với mục tiêu `tg` khi đạn tới (nếu chiêu này có đạn bay tới nó), không thì ngay. */
+  private onImpact(f: Fighter, tg: Fighter, fn: () => void) {
+    const d = this.impact.get(tg.uid) ?? this.impact.get(-1);
+    if (!d) { fn(); return; }
+    const cm = f.castMult;
+    this.pending.push({ at: this.time + d, fn: () => { if (!tg.alive) return; const was = f.castMult; f.castMult = cm; try { fn(); } finally { f.castMult = was; } } });
   }
 
   /** Runs one effect of a spell (now, or later for delayed and repeated ones). */
@@ -843,23 +862,48 @@ export class ArenaBattle {
       if (d <= 0) fn();
       else this.pending.push({ at: t + d, fn: () => { if (!f.alive) return; const was = f.castMult; f.castMult = cm; try { fn(); } finally { f.castMult = was; } } });
     };
-    const vfx = (kind: string, to: Hex, radius = 0, from?: Hex) => this.events.push({ t: "vfx", kind, at: to, el: sp.el, radius, from });
+    const vfx = (kind: string, to: Hex, radius = 0, from?: Hex, fly?: number) => this.events.push({ t: "vfx", kind, at: to, el: sp.el, radius, from, fly });
     const radiusOf = (w: string) => { const p = parseWho(w); return p.base === "all" ? 9 : Math.max(0, p.r); };
     switch (e.k) {
       case "dmg": {
         let first: Hex | null = null;
         for (let i = 0; i < x; i++) later(i, () => {
           const { list, at } = this.pick(f, e.w!, cache);
-          if (at) {
-            const fx = e.o.fx ?? "bolt";
-            if (fx === "ring" || fx === "meteor" || fx === "volley") vfx(fx, at, Math.max(1, radiusOf(e.w!)));
-            else if (fx === "beam") vfx("beam", at, 0, hexOf(f));
-          }
-          for (const tg of list) {
-            targets.add(tg.uid);
-            if (e.o.fx === "bolt" || !e.o.fx) vfx("bolt", hexOf(tg), 0, hexOf(f));
-            else if (e.o.fx === "slash") vfx("slash", hexOf(tg), 0, hexOf(f));
-            this.spellHit(f, tg, e.p!, { type: e.o.type, pierce: !!e.o.pierce, ls: e.o.ls ? Number(e.o.ls) : undefined, miss: e.o.miss ? Number(e.o.miss) : undefined });
+          const fx = e.o.fx ?? "bolt";
+          const me = hexOf(f);
+          const all = parseWho(e.w!).base === "all";
+          const ho = { type: e.o.type, pierce: !!e.o.pierce, ls: e.o.ls ? Number(e.o.ls) : undefined, miss: e.o.miss ? Number(e.o.miss) : undefined };
+          const hit = (tg: Fighter) => this.spellHit(f, tg, e.p!, ho);
+          // đòn chạm khi đạn tới: không còn sát thương "từ trên trời rơi xuống" ngay lúc tung
+          const fly = (tg: Fighter, secs: number) => {
+            if (!this.impact.has(tg.uid)) this.impact.set(tg.uid, secs);
+            this.pending.push({ at: this.time + secs, fn: () => { if (!tg.alive) return; const was = f.castMult; f.castMult = cm; try { hit(tg); } finally { f.castMult = was; } } });
+          };
+          const area = at && (fx === "ring" || fx === "meteor" || fx === "volley") && !all;
+          const onMe = !!at && at.x === f.x && at.y === f.y;
+          if (all && (fx === "ring" || fx === "meteor")) {
+            // cả đội địch: sóng xung kích lan ra từ người tung, ai xa trúng sau
+            vfx("wave", me, 9, me, ArenaBattle.flight(0, "wave"));
+            for (const tg of list) { targets.add(tg.uid); fly(tg, ArenaBattle.flight(dist(f, tg), "wave")); }
+          } else if (area && !onMe) {
+            // một quả cầu / quả cầu lửa / loạt tên bay từ người tung tới vùng rồi nổ
+            const secs = ArenaBattle.flight(dist(f, at!), fx);
+            vfx(fx, at!, Math.max(1, radiusOf(e.w!)), me, secs);
+            this.impact.set(-1, secs);
+            for (const tg of list) { targets.add(tg.uid); fly(tg, secs); }
+          } else if (fx === "bolt" || (fx === "volley" && all) || (fx === "slash" && list.some((tg) => dist(f, tg) > 1))) {
+            // đạn bay tới từng mục tiêu
+            for (const tg of list) {
+              targets.add(tg.uid);
+              const secs = ArenaBattle.flight(dist(f, tg), fx === "volley" ? "volley" : "bolt");
+              vfx(fx === "slash" ? "blade" : fx === "volley" ? "arrow" : "bolt", hexOf(tg), 0, me, secs);
+              fly(tg, secs);
+            }
+          } else {
+            // quanh mình, chém cận chiến, tia quét thẳng: trúng ngay lúc ra tay
+            if (at && (fx === "ring" || fx === "meteor" || fx === "volley")) vfx("ring", at, Math.max(1, radiusOf(e.w!)));
+            else if (at && fx === "beam") vfx("beam", at, 0, me);
+            for (const tg of list) { targets.add(tg.uid); if (fx === "slash") vfx("slash", hexOf(tg), 0, me); hit(tg); }
           }
           first ??= at;
         });
@@ -868,12 +912,12 @@ export class ArenaBattle {
       case "dot": {
         const { list, at } = this.pick(f, e.w!, cache);
         const total = this.spellPower(f, e.p!).amt;
-        for (const tg of list) { targets.add(tg.uid); this.addDot(tg, e.id as Dot["kind"], total / e.dur!, e.dur!, f); this.events.push({ t: "status", uid: tg.uid, s: e.id as Debuff }); if (e.id === "poison") tg.griev = t + e.dur!; }
+        for (const tg of list) { targets.add(tg.uid); this.onImpact(f, tg, () => { this.addDot(tg, e.id as Dot["kind"], total / e.dur!, e.dur!, f); this.events.push({ t: "status", uid: tg.uid, s: e.id as Debuff }); if (e.id === "poison") tg.griev = this.time + e.dur!; }); }
         return at;
       }
       case "cc": {
         const { list, at } = this.pick(f, e.w!, cache);
-        for (const tg of list) { targets.add(tg.uid); this.debuff(tg, e.id as Debuff, e.dur!, f); }
+        for (const tg of list) { targets.add(tg.uid); this.onImpact(f, tg, () => this.debuff(tg, e.id as Debuff, e.dur!, f)); }
         return at;
       }
       case "heal": {

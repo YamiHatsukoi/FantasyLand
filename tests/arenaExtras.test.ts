@@ -184,4 +184,31 @@ describe("arena extras", () => {
     expect(rerollStar3 / Math.max(1, rerollN)).toBeGreaterThan(0.2); // matches often end before the third copy
     expect(strongPlace / strongN).toBeLessThan(weakPlace / weakN); // strong CPUs finish higher
   });
+
+  it("chiêu có đạn bay: máu chỉ bị trừ khi đạn chạm, không phải ngay lúc tung", () => {
+    // tướng có chiêu bắn đạn vào một mục tiêu (fx mặc định = bolt)
+    const caster = us.find((u) => u.spell.fx.some((x) => x.k === "dmg" && x.w === "t" && !x.o.fx))!;
+    expect(caster).toBeTruthy();
+    const b = new ArenaBattle({ units: [{ unitId: caster.id, star: 2, x: 3, y: 7, items: [] }] }, { units: [{ unitId: us[0].id, star: 3, x: 3, y: 7, items: [] }] }, 3);
+    const me = b.fighters.find((f) => f.side === 0)!;
+    let checked = false;
+    for (let i = 0; i < 600 && b.winner === null && !checked; i++) {
+      const n = b.events.length;
+      b.step();
+      const shot = b.events.slice(n).find((e) => e.t === "vfx" && e.kind === "bolt" && e.fly);
+      if (!shot || shot.t !== "vfx") continue;
+      const foe = b.fighters.find((f) => f.side === 1)!;
+      const hp = foe.hp, t0 = b.time;
+      // không có sát thương chiêu nào trong khi đạn đang bay (trừ đòn đánh thường)
+      const spellHits = () => b.events.filter((e) => e.t === "hit" && e.from === me.uid && !e.atk).length;
+      const before = spellHits();
+      while (b.time < t0 + shot.fly! - 0.06) b.step();
+      expect(spellHits()).toBe(before);
+      while (b.time < t0 + shot.fly! + 0.06) b.step();
+      expect(spellHits()).toBeGreaterThan(before);
+      expect(foe.hp).toBeLessThan(hp + 1);
+      checked = true;
+    }
+    expect(checked).toBe(true);
+  });
 });
