@@ -531,7 +531,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     }
     const stop = () => { battle = null; view.setBattle(null); };
     if (import.meta.env.DEV) Object.assign((window as unknown as Record<string, Record<string, unknown>>).__tf, { m, refresh: () => refresh(), startFight: () => startFight(), pickAt: (x: number, y: number) => pickCarousel(x, y),
-      setShop: (o: boolean) => { shopOpen = o; refresh(); }, view,
+      setShop: (o: boolean) => { shopOpen = o; if (o) dmgOpen = false; refresh(); }, view,
       /** (thử) tua nhanh tới vòng có nhãn `label` hoặc tới lúc chọn Lõi. */
       ff: (label?: string) => {
         for (let g = 0; g < 80 && m.phase !== "end"; g++) {
@@ -553,6 +553,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const shopShown = () => shopOpen && canShop() && !(m.phase === "augment" && !augHidden);
     function refresh() {
       const p = me();
+      if (dmgOpen && shopShown()) dmgOpen = false;
       const planning = isPlanning();
       // sang nhà khác xem: bày đội hình của họ lên sân (chỉ xem, không kéo thả được)
       const host = scout !== null && !battle ? m.players.find((x) => x.id === scout && !x.place) : undefined;
@@ -574,7 +575,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       cap.replaceChildren(icon("helmet"), `${onB}/${capN}`);
       cap.hidden = !planning || shopShown() || m.phase === "carousel";
       if (shopShown() !== lastShopShown) { lastShopShown = shopShown(); requestAnimationFrame(setInsets); }
-      if (dmgOpen) renderDmg();
+      renderDmg();
     }
     function renderTop() {
       const n = M.roundsIn(m.stage);
@@ -611,7 +612,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         nItems ? h("span", { class: "g-badge" }, String(nItems)) : null));
       // trên phải
       tr.replaceChildren(
-        h("button", { class: `g-rbtn ${dmgOpen ? "on" : ""}`, type: "button", title: "Thống kê sát thương", onclick: () => { dmgOpen = !dmgOpen; renderDmg(); renderCorners(); } }, icon("chart")),
+        h("button", { class: `g-rbtn ${dmgOpen ? "on" : ""}`, type: "button", title: "Thống kê sát thương", onclick: () => { dmgOpen = !dmgOpen; if (dmgOpen && shopOpen) { shopOpen = false; refresh(); } renderDmg(); renderCorners(); } }, icon("chart")),
         h("button", { class: "g-rbtn", type: "button", title: "Tạm dừng", onclick: openMenu }, icon("gear")));
       // dưới trái: Mua KN
       const need = M.XP_NEXT[p.level] || 0;
@@ -632,7 +633,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       if (prevGold >= 0 && prevGold !== p.gold) { countTo(goldNum, prevGold, p.gold); requestAnimationFrame(() => pulse(goldBox, p.gold > prevGoldShown ? "gain" : "spend", 450)); }
       const prevGoldShown = prevGold;
       prevGold = p.gold;
-      const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!canShop()) { openIncome(); return; } shopOpen = !shopOpen; sfx(shopOpen ? "open" : "close"); refresh(); } },
+      const goldBtn = h("button", { class: "g-orb goldb", type: "button", title: "Cửa hàng", onclick: () => { if (!canShop()) { openIncome(); return; } shopOpen = !shopOpen; if (shopOpen) dmgOpen = false; sfx(shopOpen ? "open" : "close"); refresh(); } },
         h("span", { class: "bag" }, icon("bag")), goldNum,
         h("span", { class: "pips" }, Array.from({ length: 5 }, (_, i) => h("i", { class: i < interest ? "on" : "" }))));
       goldBox.replaceChildren();
@@ -925,6 +926,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           sfx("notify"); if (inc && inc.total > 0) setTimeout(() => sfx("coin"), 350);
           // vòng mới: mở cửa hàng lên ngay (trước đây đặt cờ mà không vẽ lại nên cửa hàng không hiện)
           shopOpen = true;
+          dmgOpen = false; // cửa hàng và bảng sát thương không mở cùng lúc
           refresh();
           if (me().orbs?.length) setTimeout(() => alive && toast("Bấm vào các quả cầu trên sân để nhặt chiến lợi phẩm.", "info", 2600), 900);
         }
@@ -1091,6 +1093,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
 
     // ----- thống kê sát thương
     function renderDmg() {
+      // cửa hàng đang hiện thì bảng sát thương tắt (hai bảng không bao giờ đè lên nhau)
+      if (dmgOpen && shopShown()) dmgOpen = false;
       dmg.classList.toggle("hidden", !dmgOpen);
       players.hidden = shopShown() || dmgOpen;
       if (!dmgOpen) return;
