@@ -133,6 +133,17 @@
     const G = window.HD2DCharGen;
     const ANIMS = anims || window.HD2DAnims || {};
     const root = new THREE.Group();
+    // xương không được vẽ: update() tự cập nhật ma trận một lần mỗi khung (syncBones) → khỏi để renderer duyệt lại cả bộ xương lần nữa
+    root.matrixAutoUpdate = false;
+    root.matrixWorldAutoUpdate = false;
+    const syncRoot = () => {
+      root.updateMatrix();
+      if (root.parent) root.matrixWorld.multiplyMatrices(root.parent.matrixWorld, root.matrix); else root.matrixWorld.copy(root.matrix);
+    };
+    const syncBones = () => {
+      syncRoot();
+      for (const c of root.children) c.updateMatrixWorld(true);
+    };
     scene.add(root);
 
     const palData = new Uint8Array(5 * 16 * 4);
@@ -170,8 +181,12 @@
     }
 
     // ---------- dựng lại mảnh ----------
+    // (Tactics Fantasy, tối ưu điện thoại) mọi mảnh của một nhân vật gộp vào MỘT lưới: 1 lệnh vẽ thay vì ~15–18.
+    // Mỗi mảnh vẫn có một Object3D (p.mesh, không nằm trong scene) để tính vị trí / xoay / co giãn như trước;
+    // cuối mỗi khung 4 góc của mảnh được biến đổi theo ma trận đó và ghi vào lưới chung.
+    let merged = null, mPos = null, mUv = null;
     function setAppearance(opts) {
-      for (const p of parts) { scene.remove(p.mesh); p.mesh.geometry.dispose(); }
+      if (merged) { scene.remove(merged); merged.geometry.dispose(); merged = null; }
       // atlas + texture chỉ số DÙNG CHUNG theo ngoại hình (goblin / cướp / dân làng trùng nhau rất nhiều → tải nhanh hơn hẳn)
       const key = atlasKey(opts);
       let C = ATLAS_CACHE.get(key);
@@ -183,15 +198,28 @@
       mat.userData.tex.value.set(atlas.atlasW, atlas.atlasH);
       depthMat.map = idxTex; depthMat.needsUpdate = true;
       buildBones(B);
-      parts = atlas.parts.map(p => {
-        const mesh = new THREE.Mesh(partGeometry(THREE, p, PPU), mat);
-        mesh.castShadow = true;
-        mesh.customDepthMaterial = depthMat;
-        scene.add(mesh);
+      const n = atlas.parts.length;
+      const geo = new THREE.BufferGeometry();
+      mPos = new THREE.BufferAttribute(new Float32Array(n * 12), 3).setUsage(THREE.DynamicDrawUsage);
+      mUv = new THREE.BufferAttribute(new Float32Array(n * 8), 2).setUsage(THREE.DynamicDrawUsage);
+      const nor = new Float32Array(n * 12); for (let i = 0; i < n * 4; i++) nor[i * 3 + 2] = 1;
+      const ix = []; for (let i = 0; i < n; i++) { const o = i * 4; ix.push(o, o + 2, o + 1, o + 2, o + 3, o + 1); }
+      geo.setAttribute('position', mPos); geo.setAttribute('uv', mUv); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setIndex(ix);
+      merged = new THREE.Mesh(geo, mat);
+      merged.frustumCulled = false;
+      merged.matrixAutoUpdate = false;
+      merged.customDepthMaterial = depthMat;
+      merged.visible = shown;
+      scene.add(merged);
+      parts = atlas.parts.map((p, i) => {
+        const g0 = partGeometry(THREE, p, PPU);
+        const base = Float32Array.from(g0.attributes.position.array);
+        g0.dispose();
+        const mesh = new THREE.Object3D();
         const pivotObj = new THREE.Object3D();
         pivotObj.position.fromArray(p.pivot);
         bones[p.bone].add(pivotObj);
-        return { ...p, mesh, pivotObj, endObj: p.end ? bones[p.end] : null, endUp: p.name === 'torso', signed: /Arm|^weapon$|^offhand$|^coat$/.test(p.name), yawBone: p.bone === 'neck' ? 'neck' : 'hips', k: -1, ti: -1, rq: null };
+        return { ...p, i, base, mesh, pivotObj, endObj: p.end ? bones[p.end] : null, endUp: p.name === 'torso', signed: /Arm|^weapon$|^offhand$|^coat$/.test(p.name), yawBone: p.bone === 'neck' ? 'neck' : 'hips', k: -1, ti: -1, rq: null };
       });
       api.atlas = atlas;
       applySheath();
@@ -204,7 +232,11 @@
     function setCell(p, k, ti) {
       if (p.k === k && p.ti === ti) return;
       p.k = k; p.ti = ti;
-      setUV(p.mesh.geometry, atlas, p, k, ti);
+      const c = p.cell, W = atlas.atlasW, H = atlas.atlasH, rowY = p.rows[ti];
+      const u0 = k * c.w / W, u1 = (k + 1) * c.w / W, vt = 1 - rowY / H, vb = 1 - (rowY + c.h) / H;
+      const a = mUv.array, o = p.i * 8;
+      a[o] = u0; a[o + 1] = vt; a[o + 2] = u1; a[o + 3] = vt; a[o + 4] = u0; a[o + 5] = vb; a[o + 6] = u1; a[o + 7] = vb;
+      mUv.needsUpdate = true;
     }
 
     // ---------- animation thủ tục (đứng, đi, chạy, cầm vũ khí) ----------
@@ -498,7 +530,7 @@
         mixR(b.hipR, 0.3, 0, -0.18, w); mixR(b.kneeR, 0.2, 0, 0, w);
         b.hips.position.y -= 0.03 * w;
       }
-      root.updateMatrixWorld(true);
+      syncBones();
       charDir(_fw, 0, 0, 1);
       if (A.aimW > 0.002 && s.aim) {
         // tay trái duỗi về hướng ngắm (cung dựng đứng), tay phải kéo dây về gò má
@@ -550,7 +582,8 @@
     function flash(hex, amount = 1, decay = 6) {
       flashC.set(hex); flashV.set(flashC.r, flashC.g, flashC.b, amount); flashDecay = decay;
     }
-    function setVisible(v) { for (const p of parts) p.mesh.visible = v; }
+    let shown = true;
+    function setVisible(v) { shown = v; if (merged) merged.visible = v; }
     // ---------- vũ khí / khiên đeo sau lưng ↔ cầm tay ----------
     let sheathOn = false;
     function applySheath() {
@@ -574,27 +607,29 @@
     const _R = new THREE.Vector3(), _C = new THREE.Vector3(), _rp = new THREE.Vector3(), _p = new THREE.Vector3(), _e = new THREE.Vector3(),
       _d = new THREE.Vector3(), _ps = new THREE.Vector3(), _cam = new THREE.Vector3(), _v = new THREE.Vector3(), _f = new THREE.Vector3(), _sk = new THREE.Vector3();
     const cP = Math.cos(G.PITCH), sP = Math.sin(G.PITCH), _qw = new THREE.Quaternion();
-    const yawOf = o => { o.getWorldDirection(_f); return Math.atan2(_f.x, _f.z); };
+    // hướng nhìn của xương: đọc thẳng ma trận thế giới đã tính (không tính lại cả chuỗi xương cha)
+    const yawM = o => { const e = o.matrixWorld.elements; return Math.atan2(e[8], e[10]); };
     function update(dt, s) {
       if (!atlas) return;
       locomotion(dt, s);
       applyAction(dt);
       root.position.copy(s.position);
       root.rotation.y = s.yaw + A.yawOff;
+      syncRoot(); // IK trong procedural đọc vị trí thế giới của xương → gốc phải đúng khung này
       procedural(dt, s);
       flashV.w = Math.max(0, flashV.w - dt * flashDecay);
       root.position.copy(s.position);
       root.rotation.y = s.yaw + A.yawOff;
-      root.updateMatrixWorld(true);
+      syncBones();
       // (Tactics Fantasy) root bị phóng to → mảnh sprite (nằm thẳng trong scene) phải to theo, lưới pixel giãn theo
       const SC = root.scale.x, PS = PPU / SC;
       camera.getWorldPosition(_cam);
       const camYaw = s.camYaw;
       _R.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
       _C.set(Math.sin(camYaw), 0, Math.cos(camYaw));
-      root.getWorldPosition(_rp);
+      _rp.setFromMatrixPosition(root.matrixWorld);
       const spin = A.act && A.act.def.spin, rootYaw = s.yaw + A.yawOff;
-      const yaws = spin ? { hips: rootYaw, neck: rootYaw } : { hips: yawOf(bones.hips), neck: yawOf(bones.neck) };
+      const yaws = spin ? { hips: rootYaw, neck: rootYaw } : { hips: yawM(bones.hips), neck: yawM(bones.neck) };
       for (const p of parts) {
         // góc nhìn theo hướng xương gốc của mảnh (thân xoay theo hông khi vặn người ra đòn)
         const rel = wrap(yaws[p.yawBone] - camYaw);
@@ -605,7 +640,7 @@
         if (p.kind === 'weapon' && p.endObj && !p.sheathed && G.ANGLES === 8 && (k === 2 || k === 6)) k = p.kw === k + 1 ? k + 1 : p.kw === k - 1 ? k - 1 : (rel > 0 ? k - 1 : k + 1) % 8;
         if (p.kind === 'weapon') p.kw = k;
         // khớp chiếu lên mặt phẳng camera, khớp lưới pixel
-        p.pivotObj.getWorldPosition(_p);
+        _p.setFromMatrixPosition(p.pivotObj.matrixWorld);
         _d.subVectors(_p, _rp);
         const sx = Math.round(_d.dot(_R) * PS) / PS, sy = Math.round(_d.y * PS) / PS;
         _ps.copy(_rp).addScaledVector(_R, sx).addScaledVector(_C, _d.dot(_C));
@@ -622,12 +657,12 @@
         if (p.name === 'hairBack') {
           _f.set(0, 1, 0).applyQuaternion(bones.neck.getWorldQuaternion(_qw));
           const up = Math.max(0, _f.y);
-          if (up < 0.8) { bones.neck.getWorldPosition(_e); p.mesh.position.lerp(_e.addScaledVector(_v, (bias + 0.05) * SC), 1 - up / 0.8); }
+          if (up < 0.8) { _e.setFromMatrixPosition(bones.neck.matrixWorld); p.mesh.position.lerp(_e.addScaledVector(_v, (bias + 0.05) * SC), 1 - up / 0.8); }
           p.hairK = 0.45 + 0.55 * Math.min(1, up / 0.8);
         }
         let ti = 0, sy2 = 1;
         if (p.endObj) {
-          p.endObj.getWorldPosition(_e);
+          _e.setFromMatrixPosition(p.endObj.matrixWorld);
           // điểm mà khớp con hiện ra trên mặt phẳng của mảnh (giao tia camera→khớp con với mặt phẳng)
           _v.subVectors(_e, _cam);
           const tt = (_ps.dot(_C) - _cam.dot(_C)) / Math.min(-1e-4, _v.dot(_C));
@@ -652,7 +687,7 @@
         // VÁY (người dùng chốt 2026-10-15: ngồi / nằm thì váy vẫn dựng đứng trông rất dị): xoay theo hướng hông → giữa hai đầu gối
         // (ngồi: phủ dọc theo đùi; nằm: nằm theo thân; bước đi: đung đưa nhẹ), co ngắn khi đùi chĩa về phía camera
         if (p.name === 'skirt') {
-          bones.kneeL.getWorldPosition(_e); bones.kneeR.getWorldPosition(_sk); _e.add(_sk).multiplyScalar(0.5);
+          _e.setFromMatrixPosition(bones.kneeL.matrixWorld); _sk.setFromMatrixPosition(bones.kneeR.matrixWorld); _e.add(_sk).multiplyScalar(0.5);
           _v.subVectors(_e, _cam);
           const tt = (_ps.dot(_C) - _cam.dot(_C)) / Math.min(-1e-4, _v.dot(_C));
           const X = _v.multiplyScalar(tt).add(_cam).sub(_ps), tu = X.dot(_R), tv = X.y, lt = Math.hypot(tu, tv) / SC, rest = B.thigh * cP;
@@ -674,7 +709,17 @@
           p.mesh.position.sub(_rp).applyQuaternion(_qLean).add(_rp);
           p.mesh.quaternion.premultiply(_qLean);
         }
+        // ghi 4 góc của mảnh (đã biến đổi) vào lưới chung
+        p.mesh.updateMatrix();
+        const e = p.mesh.matrix.elements, b = p.base, a = mPos.array, o = p.i * 12;
+        for (let j = 0; j < 12; j += 3) {
+          const x = b[j], y = b[j + 1], z = b[j + 2];
+          a[o + j] = e[0] * x + e[4] * y + e[8] * z + e[12];
+          a[o + j + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+          a[o + j + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        }
       }
+      mPos.needsUpdate = true;
     }
     function weaponLine(base, tip, side = 'R') {
       const g = bones['grip' + side];
@@ -687,7 +732,7 @@
     const api = {
       STANCE, root, setAppearance, setColors, update, play, stop, resume, holding, flash, setVisible, weaponLine, bones, sheathe, get sheathed() { return sheathOn; },
       // (Tactics Fantasy) gỡ hẳn nhân vật khỏi cảnh: các mảnh nằm thẳng trong scene, không nằm dưới root
-      dispose() { for (const p of parts) { scene.remove(p.mesh); p.mesh.geometry.dispose(); } parts = []; scene.remove(root); mat.dispose(); palTex.dispose(); },
+      dispose() { if (merged) { scene.remove(merged); merged.geometry.dispose(); merged = null; } parts = []; scene.remove(root); mat.dispose(); palTex.dispose(); },
       setFade: a => { mat.userData.fade.value = a; },   // 1 = hiện rõ, 0 = ẩn (dither; bóng đổ vẫn giữ)
       anim: A, atlas: null, palette: null, material: mat,
       get dims() { return B; }, get action() { return A.act; },

@@ -845,7 +845,11 @@ export class TacticsView {
   }
 
   /** Số bay lên (sát thương, hồi máu…). */
+  private nums = 0;
   private text(at: THREE.Vector3, t: string, kind: string, big: boolean, color?: string, jitter = true) {
+    // sân đông: giới hạn số chữ bay cùng lúc (mỗi chữ là một phần tử DOM có hoạt ảnh — điện thoại rất tốn), bỏ bớt số nhỏ
+    if (!big && this.nums >= (this.mobile ? 28 : 60)) return;
+    this.nums++;
     const el = document.createElement("div");
     el.className = `tf-num ${kind} ${big ? "big" : ""}`;
     el.textContent = t;
@@ -854,7 +858,7 @@ export class TacticsView {
     el.style.left = `${c.x + (jitter ? (rnd() - 0.5) * 26 : 0)}px`;
     el.style.top = `${c.y}px`;
     this.hudLayer.append(el);
-    setTimeout(() => el.remove(), kind === "spell" ? 1300 : kind === "status" ? 1000 : big ? 900 : 700);
+    setTimeout(() => { el.remove(); this.nums--; }, kind === "spell" ? 1300 : kind === "status" ? 1000 : big ? 900 : 700);
   }
 
   /** Lỗi trong vòng vẽ: ghi lại và báo lên màn hình (mỗi loại một lần) để người chơi chụp gửi; trận vẫn chạy tiếp. */
