@@ -531,7 +531,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     }
     const stop = () => { battle = null; view.setBattle(null); };
     if (import.meta.env.DEV) Object.assign((window as unknown as Record<string, Record<string, unknown>>).__tf, { m, refresh: () => refresh(), startFight: () => startFight(), pickAt: (x: number, y: number) => pickCarousel(x, y),
-      setShop: (o: boolean) => { shopOpen = o; refresh(); },
+      setShop: (o: boolean) => { shopOpen = o; refresh(); }, view,
       /** (thử) tua nhanh tới vòng có nhãn `label` hoặc tới lúc chọn Lõi. */
       ff: (label?: string) => {
         for (let g = 0; g < 80 && m.phase !== "end"; g++) {
@@ -562,6 +562,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
       scoutBar.classList.toggle("hidden", !host);
       if (host) scoutBar.replaceChildren(h("span", null, "Đang xem nhà "), h("b", null, host.name), h("small", null, " · bấm để về nhà"));
       view.plan.enemy = [];
+      view.orbs = host ? [] : (p.orbs ?? []).map((o) => ({ id: o.id, tier: o.tier, x: o.x, y: o.y }));
       view.prewarm(p.shop.filter((x): x is string => !!x));
       renderTop();
       renderCorners();
@@ -766,9 +767,19 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
     const snapStars = () => { starsBefore.clear(); for (const u of me().units) starsBefore.set(u.uid, u.star); };
     snapStars();
 
+    /** Bấm vào quả cầu chiến lợi phẩm: nhặt về. */
+    function pickOrb(id: number) {
+      const o = M.collectOrb(m, me(), id);
+      view.pickOrb(id);
+      if (!o) return;
+      sfx(o.tier === 2 ? "good" : "coin");
+      toast(o.gold ? `+${o.gold} vàng` : o.item ? `Nhận ${ITEMS[o.item]?.name ?? "trang bị"}` : `Nhận tướng ${arenaUnit(o.unit!)?.name ?? ""}`, "good", 1400);
+      storeMatch(session, m);
+      refresh();
+    }
     function openIncome() {
       const p = me();
-      const inc = M.roundIncome(m, p);
+      const inc = M.roundIncome(m, p, true);
       popup(ui, h("div", { class: "tf-income" }, h("h3", null, "Thu nhập vòng sau"),
         h("div", null, h("span", null, "Cơ bản"), h("b", null, `+${inc.base}`)),
         h("div", null, h("span", null, `Lãi (1 mỗi 10 vàng, tối đa ${p.interestCap})`), h("b", null, `+${inc.interest}`)),
@@ -792,6 +803,8 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         return;
       }
       if (scout !== null) return; // đang xem nhà người khác: chỉ xem
+      const oid = view.orbAt(px, py);
+      if (oid !== null) { pickOrb(oid); return; }
       const u = view.unitAt(px, py);
       if (!u) { closeSide?.(); return; }
       press = { uid: u.uid, x: px, y: py, t: performance.now() };
@@ -910,7 +923,10 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
           if (inc && m.stage + m.round > 2) toast(`+${inc.total} vàng (${inc.base} cơ bản + ${inc.interest} lãi${inc.streak ? ` + ${inc.streak} chuỗi` : ""}${inc.extra ? ` + ${inc.extra} Lõi` : ""})`, "good");
           showBanner(`Vòng ${M.roundLabel(m)}`, KIND_NAME[M.currentKind(m)]);
           sfx("notify"); if (inc && inc.total > 0) setTimeout(() => sfx("coin"), 350);
+          // vòng mới: mở cửa hàng lên ngay (trước đây đặt cờ mà không vẽ lại nên cửa hàng không hiện)
           shopOpen = true;
+          refresh();
+          if (me().orbs?.length) setTimeout(() => alive && toast("Bấm vào các quả cầu trên sân để nhặt chiến lợi phẩm.", "info", 2600), 900);
         }
         view.hideCarousel();
       }
@@ -962,6 +978,7 @@ export function mountTactics(root: HTMLElement, session: Session, hooks: Tactics
         if (won) view.celebrate(0);
       }
       const gg = me().gold - goldBefore, gi = me().items.length - itemsBefore;
+      if (me().orbs?.length) sfx("coin");
       if (gg > 0 || gi > 0) toast(`Nhặt được ${[gg > 0 ? `${gg} vàng` : "", gi > 0 ? `${gi} trang bị` : ""].filter(Boolean).join(" và ")}`, "good");
       storeMatch(session, m);
       setTimeout(() => {

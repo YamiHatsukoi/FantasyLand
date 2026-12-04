@@ -126,6 +126,10 @@ export class TacticsView {
   itemTarget = -1;
   /** Tướng đang chọn (viền sáng). */
   selected = -1;
+  /** Quả cầu chiến lợi phẩm đang nằm trên sân (id, bậc màu, ô). */
+  orbs: { id: number; tier: number; x: number; y: number }[] = [];
+  private orbMesh = new Map<number, { g: THREE.Group; born: number; core: THREE.Mesh; shell: THREE.Mesh; ring: THREE.Mesh }>();
+  private flying: { g: THREE.Group; t: number; from: THREE.Vector3; to: THREE.Vector3; el: string }[] = [];
 
   /** Điện thoại / máy yếu: bắt đầu ở chất lượng vừa. */
   private readonly mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
@@ -862,6 +866,7 @@ export class TacticsView {
     for (const k of [...this.shown.keys()]) if (!seen.has(k) && !(this.battle && k.startsWith("p:"))) this.drop(k);
     // hẹn giờ của hiệu ứng, FX, cây, cờ, đuốc
     for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.time) { const t = this.timers[i]; this.timers.splice(i, 1); try { t.fn(); } catch (e) { this.oops("timer", e); } }
+    this.safe("orbs", () => this.syncOrbs(dt));
     this.safe("fx", () => this.fx.update(dt));
     this.uTime.value = this.time;
     this.safe("scene", () => { this.forest?.update(this.camera, this.camLook); this.arena.tick(this.time, dt, this.h * this.renderer.getPixelRatio()); });
@@ -1093,6 +1098,75 @@ export class TacticsView {
     this.camera.position.copy(this.camBase); this.camera.lookAt(this.camLook);
     this.renderer.render(this.scene, this.camera);
     this.placeHud();
+  }
+
+  // ------------------------------------------------------------ quả cầu chiến lợi phẩm
+  private static ORB_COL = [["#c8d2e0", "#8090b0", "physical"], ["#3a9aff", "#1a5aff", "water"], ["#ffc420", "#ff8a00", "light"]] as const;
+  private makeOrb(tier: number) {
+    const [c1, c2] = TacticsView.ORB_COL[tier] ?? TacticsView.ORB_COL[0];
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 14), new THREE.MeshBasicMaterial({ color: c1 }));
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
+    glint.position.set(-0.12, 0.14, 0.24);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: c2, transparent: true, opacity: 0.35, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.7, 28), new THREE.MeshBasicMaterial({ color: c2, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.72, 16, 10), new THREE.MeshBasicMaterial({ color: c2, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
+    g.add(core, glint, shell, halo);
+    this.scene.add(g, ring);
+    return { g, core, shell, ring };
+  }
+  private syncOrbs(dt: number) {
+    const keep = new Set(this.battle ? [] : this.orbs.map((o) => o.id));
+    for (const [id, o] of this.orbMesh) if (!keep.has(id)) { this.scene.remove(o.g, o.ring); this.orbMesh.delete(id); }
+    for (const o of this.battle ? [] : this.orbs) {
+      let m = this.orbMesh.get(o.id);
+      if (!m) { m = { ...this.makeOrb(o.tier), born: this.time + o.id * 0.12 }; this.orbMesh.set(o.id, m); }
+      const p = hexPos(o.x, o.y);
+      const age = this.time - m.born;
+      // rơi xuống, nảy một cái rồi lơ lửng nhấp nhô
+      const drop = age < 0 ? 6 : age < 0.45 ? 6 * (1 - age / 0.45) ** 2 : age < 0.7 ? Math.sin(((age - 0.45) / 0.25) * Math.PI) * 0.35 : 0;
+      const bob = Math.sin(this.time * 2.6 + o.id) * 0.1;
+      m.g.visible = age >= 0;
+      m.g.position.set(p.x, 0.95 + drop + bob, p.z);
+      const pulse = 1 + Math.sin(this.time * 5 + o.id) * 0.06;
+      m.shell.scale.setScalar(pulse);
+      m.ring.position.set(p.x, 0.05, p.z);
+      m.ring.visible = age >= 0.45;
+      m.ring.scale.setScalar(1 + Math.sin(this.time * 3 + o.id) * 0.12);
+      if (age >= 0.45 && age - dt < 0.45) this.fx.burstParticles(new THREE.Vector3(p.x, 0.3, p.z), TacticsView.ORB_COL[o.tier]?.[2] ?? "light", 10, 1.6, 0.5, 0.12);
+    }
+    for (let i = this.flying.length - 1; i >= 0; i--) {
+      const f = this.flying[i];
+      f.t += dt / 0.45;
+      const k = Math.min(1, f.t), e = k * k;
+      f.g.position.lerpVectors(f.from, f.to, e).setY(f.from.y + (f.to.y - f.from.y) * e + Math.sin(k * Math.PI) * 1.4);
+      f.g.scale.setScalar(1 - k * 0.6);
+      if (k >= 1) { this.fx.burstParticles(f.to, f.el, 14, 2.2, 0.5, 0.14); this.scene.remove(f.g); this.flying.splice(i, 1); }
+    }
+  }
+  /** Quả cầu dưới con trỏ (px trong khung vẽ). */
+  orbAt(px: number, py: number): number | null {
+    let best: number | null = null, bd = 44;
+    for (const [id, m] of this.orbMesh) {
+      if (!m.g.visible) continue;
+      const c = this.project(m.g.position);
+      const d = Math.hypot(c.x - px, c.y - py);
+      if (d < bd) { bd = d; best = id; }
+    }
+    return best;
+  }
+  /** Nhặt quả cầu: bay về phía hàng chờ rồi nổ sáng. */
+  pickOrb(id: number) {
+    const m = this.orbMesh.get(id);
+    const o = this.orbs.find((x) => x.id === id);
+    this.orbs = this.orbs.filter((x) => x.id !== id);
+    if (!m) return;
+    this.orbMesh.delete(id);
+    this.scene.remove(m.ring);
+    const el = TacticsView.ORB_COL[o?.tier ?? 0]?.[2] ?? "light";
+    this.fx.burstParticles(m.g.position.clone(), el, 12, 2, 0.4, 0.12);
+    this.flying.push({ g: m.g, t: 0, from: m.g.position.clone(), to: benchPos(0).setY(1).setX(-BENCH_SP * (BENCH_N / 2 + 0.5)), el });
   }
 
   /** Ăn mừng khi thắng. */

@@ -538,11 +538,13 @@ export class ArenaBattle {
     }
     tg.blocked += dmg - left;
     tg.shields = tg.shields.filter((s) => s.amt > 0);
+    // bảng sát thương: chỉ tính phần thật sự lấy đi (khiên + máu còn lại), không tính phần thừa khi kết liễu
+    const real = dmg - left + Math.min(left, Math.max(0, tg.hp));
     tg.hp -= left;
-    tg.taken += dmg;
-    src.dealt += dmg;
+    tg.taken += real;
+    src.dealt += real;
     const ki = kind === "phys" ? 0 : kind === "magic" ? 1 : 2;
-    tg.takenK[ki] += dmg; src.dealtK[ki] += dmg;
+    tg.takenK[ki] += real; src.dealtK[ki] += real;
     this.events.push({ t: "hit", uid: tg.uid, from: src.uid, atk: !!o.attack, amount: dmg, abs: dmg - left, crit: !!o.crit, magic: kind === "magic", trueDmg: kind === "true", el: src.unit.origin });
     // mana from being hit
     if (!o.dot) tg.mana = Math.min(tg.maxMana, tg.mana + Math.min(15, 1 + dmg * 0.03));

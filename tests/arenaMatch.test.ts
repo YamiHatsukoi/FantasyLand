@@ -57,8 +57,8 @@ describe("arena match", () => {
     expect(M.human(m).units.length).toBe(1);
     expect(M.human(m).items.filter((i) => i !== "magnet").length).toBe(1);
     expect(M.human(m).items.filter((i) => i === "magnet").length).toBe(3); // 3 magnetic removers to start
-    // every round: 5 gold before interest, and 2 experience
-    expect(M.human(m).gold).toBe(5);
+    // passive gold as in TFT (2 at 1-2), and 2 experience every round
+    expect(M.human(m).gold).toBe(2);
     expect(M.human(m).level).toBe(2);
     // monster rounds are a small pack of one weak monster
     expect(M.currentKind(m)).toBe("pve");
@@ -220,5 +220,25 @@ describe("Tactics Fantasy: Lõi và trang bị Mùa 18", () => {
     expect(ITEMS[p.items[1]].component).toBeFalsy();
     expect(ITEMS["em_t_hoa"].parts).toEqual(["seal", "sword"]);
     expect(ITEMS["em_h_xathu"].parts).toEqual(["pan", "bow"]);
+  });
+
+  it("đồ rơi từ vòng quái thành quả cầu, bấm mới nhặt; vào trận thì tự nhặt nốt", () => {
+    const m = M.newMatch({ deck: deck(), name: "Tôi", rankStep: 0, seed: 9 });
+    M.pickCarousel(m, m.carousel!.findIndex((c) => c.takenBy === null));
+    const p = M.human(m);
+    const items0 = p.items.length;
+    M.ready(m);
+    M.resolveCombat(m);
+    const orbs = p.orbs ?? [];
+    expect(orbs.length).toBeGreaterThan(0);
+    expect(p.items.length).toBe(items0); // chưa nhặt thì chưa có
+    for (const o of orbs) expect(o.y).toBeLessThan(4);
+    const first = orbs[0];
+    expect(M.collectOrb(m, p, first.id)?.id).toBe(first.id);
+    expect(M.collectOrb(m, p, first.id)).toBeNull();
+    M.nextRound(m);
+    M.ready(m);
+    expect(p.orbs?.length ?? 0).toBe(0);
+    expect(p.items.length).toBeGreaterThan(items0);
   });
 });

@@ -99,11 +99,13 @@ describe("arena extras", () => {
     p.gold = 0;
     p.streak = 0;
     expect(M.roundIncome(m, p).streak).toBe(0);
+    p.streak = 2; expect(M.roundIncome(m, p).streak).toBe(0);
     p.streak = 3; expect(M.roundIncome(m, p).streak).toBe(1);
-    p.streak = -4; expect(M.roundIncome(m, p).streak).toBe(2);
+    p.streak = -5; expect(M.roundIncome(m, p).streak).toBe(2);
     p.streak = 6; expect(M.roundIncome(m, p).streak).toBe(3);
-    p.gold = 37;
+    p.gold = 37; m.stage = 3; m.round = 2;
     expect(M.roundIncome(m, p)).toMatchObject({ base: 5, interest: 3, streak: 3, total: 11 });
+    expect([[1, 2], [1, 3], [1, 4], [2, 1], [2, 2]].map(([a, b]) => M.passiveGold(a, b))).toEqual([2, 2, 3, 4, 5]);
   });
 
   it("CPUs: độ khó 0–100 tăng theo bậc xếp hạng, giới hạn tướng 3 sao theo điểm", () => {

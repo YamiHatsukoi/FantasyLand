@@ -90,6 +90,8 @@ export interface Player {
   stats: PlayerStats;
   /** What the last round paid, part by part (for the screen). */
   lastIncome?: Income;
+  /** Quả cầu chiến lợi phẩm rơi trên sân sau vòng quái, chờ người chơi bấm nhặt (như TFT). */
+  orbs?: Orb[];
   /** Hiệu ứng lâu dài của Lõi (Học Kiên Nhẫn, Vé Vàng, Ghế Pandora…): khoá → giá trị. */
   ax?: Record<string, number>;
   /**
@@ -123,6 +125,8 @@ export interface CarouselSlot { unitId: string; item: string; takenBy: number | 
 export interface Fight { a: number; b: number; ghost: boolean; pve: boolean; seed: number; result?: { winner: 0 | 1 | -1; dmg: number; survivors: number } }
 
 export interface Loot { gold: number; items: string[]; units: string[] }
+/** Quả cầu chiến lợi phẩm: xám = vàng, xanh = mảnh đồ, vàng = đồ quý / tướng. Nằm ở ô (x, y) nửa sân địch. */
+export interface Orb { id: number; tier: 0 | 1 | 2; gold: number; item?: string; unit?: string; x: number; y: number }
 
 export type Phase = "augment" | "carousel" | "plan" | "combat" | "result" | "end";
 
@@ -786,13 +790,17 @@ function startRound(m: MatchState) {
   }
 }
 
-/** Gold for a win or loss streak of a length (either sign): 2–3 → 1, 4 → 2, 5+ → 3. */
-export const streakGold = (streak: number) => { const s = Math.abs(streak); return s >= 5 ? 3 : s === 4 ? 2 : s >= 2 ? 1 : 0; };
+/** Gold for a win or loss streak of a length (either sign), as in TFT: 3–4 → 1, 5 → 2, 6+ → 3. */
+export const streakGold = (streak: number) => { const s = Math.abs(streak); return s >= 6 ? 3 : s === 5 ? 2 : s >= 3 ? 1 : 0; };
+/** Passive gold at the start of a round, as in TFT: 1-2 and 1-3 → 2, 1-4 → 3, 2-1 → 4, then 5. */
+export const passiveGold = (stage: number, round: number) => (stage === 1 ? (round <= 1 ? 0 : round === 4 ? 3 : 2) : stage === 2 && round === 1 ? 4 : 5);
 export const interestOf = (p: Player) => Math.min(p.interestCap, Math.floor(p.gold / 10));
 
-/** Gold at the start of a round: 5, interest, the win / loss streak bonus and augment income. */
-export function roundIncome(_m: MatchState, p: Player): Income {
-  const base = 5; // every round, before interest and streaks
+/** Gold at the start of a round (`m` already on it): passive gold, interest, the streak bonus and augment income. */
+export function roundIncome(m: MatchState, p: Player, next = false): Income {
+  let st = m.stage, rd = m.round;
+  if (next && ++rd > roundsIn(st)) { st++; rd = 1; }
+  const base = passiveGold(st, rd);
   const interest = interestOf(p);
   const streak = streakGold(p.streak);
   const low = p.ax?.incomeUnder ? (p.gold < p.ax.incomeUnder ? p.ax.incomeLow : p.ax.incomeHigh) : 0;
@@ -805,6 +813,7 @@ export function ready(m: MatchState): Fight[] {
   if (m.phase === "augment") { const h = human(m); if (h.augmentOffer) pickAugment(m, h, h.augmentOffer[0]); }
   if (m.phase !== "plan" && m.phase !== "augment") return m.fights;
   for (const p of alivePlayers(m)) {
+    collectOrbs(m, p); // vào trận thì quả cầu chưa nhặt tự bay về
     if (p.cpu) cpuPlan(m, p);
     fillBoard(p);
   }
@@ -902,7 +911,9 @@ export function resolveCombat(m: MatchState) {
     if (f.pve) {
       if (w !== 0) hurt(A, m.stage >= 4 ? dmg + BOSS_PENALTY : Math.max(1, Math.round(dmg / 2)));
       m.loot[A.id] = pveLoot(m, w === 0);
-      grantLoot(m, A, m.loot[A.id]);
+      // người chơi: đồ rơi thành quả cầu trên sân để tự bấm nhặt; máy nhận luôn
+      if (A.cpu) grantLoot(m, A, m.loot[A.id]);
+      else dropOrbs(m, A, m.loot[A.id]);
       continue;
     }
     const B = m.players[f.b];
@@ -1131,6 +1142,31 @@ function pveLoot(m: MatchState, won: boolean): Loot {
   if (m.stage >= 4 && c < 0.12) l.items.push("dup5");
   else if (c < (m.stage >= 4 ? 0.3 : 0.22)) l.items.push("dup3");
   return l;
+}
+
+/** Chia chiến lợi phẩm thành các quả cầu rải ở nửa sân địch. */
+function dropOrbs(m: MatchState, p: Player, l: Loot) {
+  collectOrbs(m, p); // còn sót từ lần trước thì nhặt hộ
+  const spots: { x: number; y: number }[] = [];
+  for (let y = 0; y < HALF; y++) for (let x = 0; x < COLS; x++) spots.push({ x, y });
+  const orbs: Omit<Orb, "x" | "y" | "id">[] = [];
+  for (let g = l.gold; g > 0; g -= 3) orbs.push({ tier: 0, gold: Math.min(3, g) });
+  for (const it of l.items) orbs.push({ tier: ITEMS[it]?.component ? 1 : 2, gold: 0, item: it });
+  for (const u of l.units) orbs.push({ tier: 2, gold: 0, unit: u });
+  let id = 1;
+  p.orbs = orbs.map((o) => { const s = spots.splice(Math.floor(rnd(m) * spots.length), 1)[0]; return { ...o, id: id++, x: s.x, y: s.y }; });
+}
+/** Nhặt một quả cầu. Trả về nó (để màn hình báo) hoặc null. */
+export function collectOrb(m: MatchState, p: Player, id: number): Orb | null {
+  const i = (p.orbs ?? []).findIndex((o) => o.id === id);
+  if (i < 0) return null;
+  const o = p.orbs!.splice(i, 1)[0];
+  grantLoot(m, p, { gold: o.gold, items: o.item ? [o.item] : [], units: o.unit ? [o.unit] : [] });
+  return o;
+}
+/** Nhặt hết quả cầu còn trên sân. */
+export function collectOrbs(m: MatchState, p: Player) {
+  for (const o of [...(p.orbs ?? [])]) collectOrb(m, p, o.id);
 }
 
 function grantLoot(m: MatchState, p: Player, l: Loot) {
